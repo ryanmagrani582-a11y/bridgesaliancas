@@ -157,6 +157,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   else if(pathname==='/sobre') content=<section className="wrap section narrow"><p className="eyebrow">Curitiba e região metropolitana</p><h1>Sobre a Bridges</h1><p>A Bridges Alianças desenvolve peças em ouro, prata e metais combinados, com atendimento para escolher o modelo e personalizar cada detalhe.</p><p>Para desenvolver um par sob medida ou consultar a disponibilidade em outra região, converse com a equipe.</p><a href={genericWhatsapp} className="btn">Falar com uma consultora</a></section>
   else if(pathname.startsWith('/politicas/')&&settings.policies[pathname.split('/')[2]]) content=<section className="wrap section narrow"><h1>{policyNames[pathname.split('/')[2]]??'Informações da loja'}</h1><p className="policy-copy">{settings.policies[pathname.split('/')[2]]}</p></section>
   else content=<section className="wrap section narrow"><h1>Página indisponível</h1>{link('/aliancas','Ver alianças','btn')}</section>
+  if(pathname==='/admin') return <>{content}</>
   return <Frame settings={settings} boot={boot} link={link} menu={menu} setMenu={setMenu} search={search} setSearch={setSearch} searchText={searchText} setSearchText={setSearchText} submitSearch={submitSearch} quantity={cart.reduce((sum,x)=>sum+x.qty,0)}>{content}</Frame>
 }
 type Link = (url:string,children:ReactNode,cls?:string)=>ReactNode
