@@ -35,8 +35,9 @@ export function evaluate(products:Product[], cart:CartLine[]) {
     const count=p.sale==='pair'?2:1
     if(line.sizes.length!==count || line.sizes.some(size=>!v.aros.includes(size))) throw new Error('Confira os aros selecionados.')
     if(line.inscriptions.length!==count || line.inscriptions.some(s=>!engravingPattern.test(s) || (s.trim() && v.engraving===undefined))) throw new Error('Confira as gravações.')
-    const requested=(quantities.get(v.id)??0)+line.qty
-    quantities.set(v.id,requested)
+    const stockKey=p.slug+'::'+v.id
+    const requested=(quantities.get(stockKey)??0)+line.qty
+    quantities.set(stockKey,requested)
     if (!Number.isInteger(line.qty) || line.qty<1 || line.qty>10 || (v.stock!==null && requested>v.stock)) throw new Error('Quantidade indisponível para '+p.name+'.')
     const unit=v.price+line.inscriptions.filter(s=>s.trim()).length*(v.engraving??0)
     return {...line,name:p.name,sku:v.sku,metal:v.color??v.metal,width:v.width,finish:v.finish,stones:v.stones,unit,subtotal:unit*line.qty,days:v.days,image:p.images[v.photo??0]??p.images[0]??''}

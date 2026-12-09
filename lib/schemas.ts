@@ -36,6 +36,7 @@ export const checkoutSchema=z.object({
 })
 export const quoteSchema=z.object({
   nome:text(100).min(2),whatsapp:text(22).transform(digits).refine(s=>s.length>=10&&s.length<=13),cidade:text(100).min(2),
+  quantidade:z.string().regex(/^(?:[1-9]|10)$/).optional(),personalizacoes:text(1000).optional(),
   metal:text(30),aro1:text(3),aro2:text(3),data:z.union([z.literal(''),z.iso.date()]),preferencias:text(800),modelo:text(100),variante:text(80),largura:text(10),acabamento:text(80),gravacao1:text(24).regex(engravingPattern),gravacao2:text(24).regex(engravingPattern)
 })
 export const statusSchema=(kind:string)=>z.object({id:z.uuid(),status:z.string().refine(s=>(kind==='order'?stages:quoteStages).includes(s),'Status inválido.')})

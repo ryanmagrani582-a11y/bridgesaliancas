@@ -60,7 +60,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   const product=products.find(p=>pathname==='/produto/'+p.slug)
   const title=product?.name??({'/aliancas':'Alianças','/sob-medida':'Sob Medida','/guia-de-aros':'Guia de Aros','/sobre':'Sobre a Bridges','/sacola':'Sacola','/checkout':'Checkout','/acompanhar':'Acompanhar pedido','/admin':'Painel Bridges'} as Record<string,string>)[pathname]
   useEffect(()=>{document.title=pathname!=='/'&&title?title+' | Bridges Alianças':'Bridges Alianças | Alianças em Curitiba'},[title,pathname])
-  const add=(line:CartLine)=>{setCart(prev=>[...prev,line]);go('/sacola')}
+  const add=(lines:CartLine[])=>{evaluate(products,[...cart,...lines]);setCart(prev=>[...prev,...lines]);go('/sacola')}
   const curated=styles.filter(style=>products.some(p=>p.styles?.includes(style.id)))
   const hasCatalog=curated.length>0
   const hasPricedProducts=products.some(p=>p.sale!=='quote')
@@ -158,7 +158,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   else if(pathname.startsWith('/politicas/')&&settings.policies[pathname.split('/')[2]]) content=<section className="wrap section narrow"><h1>{policyNames[pathname.split('/')[2]]??'Informações da loja'}</h1><p className="policy-copy">{settings.policies[pathname.split('/')[2]]}</p></section>
   else content=<section className="wrap section narrow"><h1>Página indisponível</h1>{link('/aliancas','Ver alianças','btn')}</section>
   if(pathname==='/admin') return <>{content}</>
-  return <Frame settings={settings} boot={boot} link={link} menu={menu} setMenu={setMenu} search={search} setSearch={setSearch} searchText={searchText} setSearchText={setSearchText} submitSearch={submitSearch} quantity={cart.reduce((sum,x)=>sum+x.qty,0)}>{content}</Frame>
+  return <Frame settings={settings} boot={boot} link={link} menu={menu} setMenu={setMenu} search={search} setSearch={setSearch} searchText={searchText} setSearchText={setSearchText} submitSearch={submitSearch} quantity={cart.reduce((sum,x)=>sum+x.qty*x.sizes.length,0)}>{content}</Frame>
 }
 type Link = (url:string,children:ReactNode,cls?:string)=>ReactNode
 const heroOffers = [
@@ -309,52 +309,64 @@ function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,search
   <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}</div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/sob-medida','Sob medida')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram}>Instagram</a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div></footer>
   <a className="whatsapp" href={wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')} aria-label="Falar com a Bridges no WhatsApp"><Icon name="chat"/></a></>
 }
-function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(line:CartLine)=>void,canBuy:boolean}) {
+function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
   const [variant,setVariant]=useState(p.variants.find(v=>v.color===initialColor&&v.stock!==0)?.id??p.variants.find(v=>v.stock!==0)?.id??p.variants[0]?.id)
   const v=p.variants.find(v=>v.id===variant)
-  const count=p.sale==='unit'?1:2
-  const [sizes,setSizes]=useState<number[]>(Array(count).fill(0))
-  const [texts,setTexts]=useState<string[]>(Array(count).fill(''))
+  const quoteOnly=p.sale==='quote'||!canBuy
+  const pack=p.sale==='pair'&&!quoteOnly?2:1
+  const maxPieces=quoteOnly?10:Math.max(pack,Math.min(10*pack,(v?.stock??10)*pack))
+  const initialCount=Math.min(2,maxPieces)
+  const [sizes,setSizes]=useState<number[]>(Array(initialCount).fill(0))
+  const [texts,setTexts]=useState<string[]>(Array(initialCount).fill(''))
+  const count=sizes.length
+  function resize(next:number){if(next<pack||next>maxPieces||next%pack!==0)return;setSizes(prev=>Array.from({length:next},(_,i)=>prev[i]??0));setTexts(prev=>Array.from({length:next},(_,i)=>prev[i]??''))}
+  const canEngrave=quoteOnly||v?.engraving!==undefined
   const [photo,setPhoto]=useState(v?.photo??0)
   const zoom=useRef<HTMLDialogElement>(null)
   const [contact,setContact]=useState('')
   useEffect(()=>{setContact(location.href.split('?')[0])},[p.slug])
   const [guide,setGuide]=useState(false)
   const [error,setError]=useState('')
-  const total=(v?.price??0)+texts.filter(x=>x.trim()).length*(v?.engraving??0)
+  const total=(v?.price??0)*(count/pack)+texts.filter(x=>x.trim()).length*(v?.engraving??0)
   const quoteQuery=new URLSearchParams({modelo:p.name,...(v?{variante:v.sku,metal:v.metal,largura:v.width?String(v.width):'',acabamento:v.finish}:{})})
+  quoteQuery.set('quantidade',String(count))
   sizes.forEach((size,i)=>{if(size)quoteQuery.set('aro'+(i+1),String(size))})
   texts.forEach((value,i)=>{if(value.trim())quoteQuery.set('gravacao'+(i+1),value)})
   const spec=v?[v.color??(v.metal==='A confirmar'?'':v.metal),v.width?v.width+' mm':'',v.finish,v.stones].filter(Boolean).join(' · '):''
   function selectVariant(next:Product['variants'][number]) {
     setVariant(next.id)
-    setSizes(prev=>prev.map(size=>next.aros.includes(size)?size:0))
-    if(next.engraving===undefined)setTexts(Array(count).fill(''))
+    const limit=quoteOnly?10:Math.max(pack,Math.min(10*pack,(next.stock??10)*pack))
+    const n=Math.min(count,limit)
+    setSizes(prev=>prev.slice(0,n).map(size=>next.aros.includes(size)?size:0))
+    setTexts(prev=>!quoteOnly&&next.engraving===undefined?Array(n).fill(''):prev.slice(0,n))
     if(next.photo!==undefined)setPhoto(next.photo)
   }
   function buy(e:FormEvent) {
     e.preventDefault();setError('')
     if(!v) return
-    const line={key:crypto.randomUUID(),slug:p.slug,variant:v.id,sizes,inscriptions:texts.map(s=>s.trim()),qty:1}
-    try {evaluate([p],[line]);add(line)} catch(err){setError((err as Error).message)}
+    if(count%pack!==0)return
+    const lines=Array.from({length:count/pack},(_,i)=>({key:crypto.randomUUID(),slug:p.slug,variant:v.id,sizes:sizes.slice(i*pack,(i+1)*pack),inscriptions:texts.slice(i*pack,(i+1)*pack).map(s=>s.trim()),qty:1}))
+    try {evaluate([p],lines);add(lines)} catch(err){setError((err as Error).message)}
   }
   return <section className="wrap section product-page"><p className="crumb">{link('/aliancas','Alianças')} <span>/</span> {p.name}</p><div className="product-layout">
     <div><button type="button" className="gallery-main" aria-label="Ampliar foto" disabled={!p.images[photo]} onClick={()=>zoom.current?.showModal()}><Pic src={p.images[photo]} alt={p.name} priority width={1100}/></button><div className="thumbs">{p.images.map((src,i)=><button key={src} onClick={()=>setPhoto(i)} aria-pressed={photo===i} aria-label={'Ver foto '+(i+1)}><Pic src={src} alt="" width={180}/></button>)}</div></div>
     <div className="product-description"><p className="eyebrow">{p.facts?.Material??p.facts?.Perfil??p.collection}</p><h1>{p.name}</h1><p className="lead">{p.description}</p>{v&&<p className="muted">{availability(v,p)}{v.days>0&&p.sale!=='quote'?' · '+v.days+' dias úteis de produção':''}</p>}
-    <p className="product-price">{p.sale==='quote'?'Sob consulta':v?money(total):'Indisponível'} {p.sale!=='quote'&&<small>{count===2?'pelo par':'por unidade'}</small>}{v?.sku&&<small className="product-sku">Ref. {v.sku}</small>}</p>
+    <p className="product-price">{p.sale==='quote'?'Sob consulta':v?money(quoteOnly?v.price:total):'Indisponível'} {p.sale!=='quote'&&<small>{quoteOnly?(p.sale==='pair'?'pelo par':'por unidade'):'total para '+count+' '+(count===1?'aliança':'alianças')}</small>}{v?.sku&&<small className="product-sku">Ref. {v.sku}</small>}</p>
     <form onSubmit={buy}>{p.variants.length>1&&(
       p.variants.every(option=>option.color)?<fieldset className="tone-picker"><legend>Cor do ouro</legend><div className="tone-options">{p.variants.map(option=><label key={option.id} className="tone-option"><input type="radio" name="gold-color" checked={variant===option.id} disabled={option.stock===0} onChange={()=>selectVariant(option)}/><span className={'tone-dot '+slugify(option.color??'')}/>{option.color}</label>)}</div></fieldset>:
       <label>Configuração<select value={variant} onChange={e=>{const next=p.variants.find(opt=>opt.id===e.target.value);if(next)selectVariant(next)}}>{p.variants.map(o=><option key={o.id} value={o.id} disabled={o.stock===0}>{[o.color??o.metal,o.width?o.width+' mm':'',o.finish,o.stones,o.stock===0?'Indisponível':''].filter(Boolean).join(' · ')}</option>)}</select></label>
     )}
 
-    {p.sale!=='quote'&&v&&<><div className="inline-label"><strong>Medidas do {count===2?'par':'modelo'}</strong><button type="button" className="text-link" onClick={()=>setGuide(!guide)} aria-expanded={guide}>Como descobrir meu aro?</button></div>{guide&&<AroGuide settings={settings}/>}
-      <div className="two-col ring-fields">{sizes.map((size,i)=><label key={i}>{count===1?'Aro da aliança':i===0?'Aro da primeira aliança':'Aro da segunda aliança'}<select required={canBuy} value={size||''} onChange={e=>setSizes(prev=>prev.map((x,j)=>i===j?+e.target.value:x))}><option value="">Selecionar aro</option>{v.aros.map(s=><option key={s} value={s}>{s}</option>)}</select></label>)}</div>
-      {v.engraving!==undefined&&<div className="engraving"><div className="inline-label"><strong>Gravação opcional</strong><span>{v.engraving?money(v.engraving)+' por aliança':'Incluída'}</span></div><div className="two-col">{texts.map((t,i)=><label key={i}>{count===1?'Gravação':i===0?'Primeira gravação':'Segunda gravação'}<input value={t} maxLength={24} placeholder={i===0?'Ex. Sempre juntos':'Ex. 18.10.2026'} onChange={e=>setTexts(prev=>prev.map((x,j)=>i===j?e.target.value:x))}/></label>)}</div><small>Até 24 caracteres por peça. Letras, números, espaços e sinais . , ' &amp; + / -</small>{texts.some(t=>t.trim())&&<p className="preview-inscription">Prévia {texts.map((t,i)=>t.trim()&&<span key={i}>{i+1}. {t}</span>)}</p>}{texts.some(t=>!engravingPattern.test(t))&&<p className="error">Use os caracteres aceitos na gravação.</p>}</div>}
-    </>}
+    {v&&<div className="ring-configurator"><div className="ring-quantity"><div><strong>Quantidade de alianças</strong><small>{pack===2?'Vendidas em pares · '+count/2+' '+(count===2?'par':'pares'):'Escolha quantas peças deseja'}</small></div><div className="ring-stepper"><button type="button" aria-label="Diminuir quantidade" disabled={count<=pack} onClick={()=>resize(count-pack)}>−</button><output aria-live="polite">{count}</output><button type="button" aria-label="Aumentar quantidade" disabled={count>=maxPieces} onClick={()=>resize(count+pack)}>+</button></div></div>{pack===1&&maxPieces>=2&&<div className="ring-quick"><button type="button" aria-pressed={count===1} onClick={()=>resize(1)}>1 aliança</button><button type="button" aria-pressed={count===2} onClick={()=>resize(2)}>2 alianças (par)</button></div>}
+      <div className="inline-label"><strong>Personalize cada aliança</strong><button type="button" className="text-link" onClick={()=>setGuide(!guide)} aria-expanded={guide}>Como descobrir meu aro?</button></div>{guide&&<AroGuide settings={settings}/>}
+      <p className="ring-help">Escolha o tamanho e a gravação de cada peça separadamente.</p>
+      {sizes.map((size,i)=><fieldset className="ring-piece" key={i}><legend>Aliança {String(i+1).padStart(2,'0')}</legend><label>Tamanho do aro<select required={!quoteOnly} value={size||''} onChange={e=>setSizes(prev=>prev.map((x,j)=>i===j?+e.target.value:x))}><option value="">{quoteOnly?'Selecionar aro (opcional)':'Selecionar aro'}</option>{v.aros.map(n=><option key={n} value={n}>{n}</option>)}</select></label>{canEngrave&&<label>Gravação personalizada <small>{quoteOnly?'Sob confirmação':v.engraving?money(v.engraving)+' por peça':'Incluída'}</small><input value={texts[i]??''} maxLength={24} placeholder={i%2===0?'Ex. Sempre juntos':'Ex. 18.10.2026'} onChange={e=>setTexts(prev=>prev.map((x,j)=>i===j?e.target.value:x))}/><small className="ring-char-count">{(texts[i]??'').length}/24 caracteres</small></label>}</fieldset>)}
+      {canEngrave&&<p className="ring-help">Gravação opcional. Letras, números, espaços e sinais . , ' &amp; + / - {quoteOnly?'· Disponibilidade e valor sujeitos à confirmação.':''}</p>}{texts.some(t=>!engravingPattern.test(t))&&<p className="error">Use os caracteres aceitos na gravação.</p>}
+    </div>}
     {p.facts&&Object.keys(p.facts).length>0?<dl className="product-spec">{Object.entries(p.facts).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>:spec&&<p className="spec">{spec}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
-    {p.sale==='quote'||!canBuy?<button type="button" className="btn full" onClick={()=>go('/sob-medida?'+quoteQuery)}>Solicitar orçamento</button>:<div className="buy-bar"><button className="btn full" disabled={!v||v.stock===0||texts.some(t=>!engravingPattern.test(t))}>Adicionar à sacola</button></div>}</form>
-    <a className="text-link product-chat" href={wa(settings,['Olá! Gostaria de saber mais sobre '+p.name+'.',v?.sku?'Referência: '+v.sku:'',contact,spec,sizes.filter(Boolean).length?'Aros: '+sizes.map(x=>x||'a definir').join(' / '):''].filter(Boolean).join('\n'))}>Consultar pelo WhatsApp</a>
+    {p.sale==='quote'||!canBuy?<button type="button" className="btn full" disabled={texts.some(t=>!engravingPattern.test(t))} onClick={()=>go('/sob-medida?'+quoteQuery)}>Solicitar orçamento para {count} {count===1?'aliança':'alianças'}</button>:<div className="buy-bar"><button className="btn full" disabled={!v||v.stock===0||texts.some(t=>!engravingPattern.test(t))}>Adicionar {count} {count===1?'aliança':'alianças'} à sacola</button></div>}</form>
+    <a className="text-link product-chat" href={wa(settings,['Olá! Gostaria de saber mais sobre '+p.name+'.',v?.sku?'Referência: '+v.sku:'',contact,spec,'Quantidade: '+count+' '+(count===1?'aliança':'alianças'),...sizes.map((size,i)=>'Aliança '+(i+1)+' · Aro: '+(size||'a definir')+(texts[i]?.trim()?' · Gravação: '+texts[i].trim():''))].filter(Boolean).join('\n'))}>Consultar pelo WhatsApp</a>
     </div></div><dialog ref={zoom} className="zoom" aria-label="Foto ampliada"><button className="btn" onClick={()=>zoom.current?.close()}>Fechar foto</button><Pic src={p.images[photo]} alt={p.name}/></dialog></section>
 }
 function AroGuide({settings,demo=false}:{settings:Settings,demo?:boolean}) {
@@ -365,14 +377,18 @@ function QuoteForm({boot,settings,params}:{boot:Boot,settings:Settings,params:UR
   const [error,setError]=useState('')
   const [waiting,setWaiting]=useState(false)
   const model=params.get('modelo')??''
+  const [quantity,setQuantity]=useState(()=>Math.max(1,Math.min(10,Math.trunc(Number(params.get('quantidade'))||2))))
+  const [quotePieces,setQuotePieces]=useState(()=>Array.from({length:10},(_,i)=>({aro:params.get('aro'+(i+1))??'',gravacao:params.get('gravacao'+(i+1))??''})))
   async function submit(e:FormEvent<HTMLFormElement>){
-    e.preventDefault();setWaiting(true);setError('')
+    e.preventDefault();setError('')
+    if(quotePieces.slice(0,quantity).some(piece=>!engravingPattern.test(piece.gravacao))){setError('Confira os caracteres das gravações.');return}
+    setWaiting(true)
     const details=Object.fromEntries(new FormData(e.currentTarget))
-    try{const response=await call<{code:string}>(boot,'quote',{...details,modelo:model,variante:params.get('variante')??'',largura:params.get('largura')??'',acabamento:params.get('acabamento')??'',gravacao1:params.get('gravacao1')??'',gravacao2:params.get('gravacao2')??''});setResult(response.code)}
+    try{const response=await call<{code:string}>(boot,'quote',{...details,modelo:model,variante:params.get('variante')??'',largura:params.get('largura')??'',acabamento:params.get('acabamento')??'',aro1:quotePieces[0]?.aro??'',aro2:quantity>1?quotePieces[1]?.aro??'':'',gravacao1:quotePieces[0]?.gravacao??'',gravacao2:quantity>1?quotePieces[1]?.gravacao??'':'',quantidade:String(quantity),personalizacoes:quotePieces.slice(0,quantity).map((piece,i)=>'Aliança '+(i+1)+' — Aro: '+(piece.aro||'a definir')+'; Gravação: '+(piece.gravacao.trim()||'sem gravação')).join('\n')});setResult(response.code)}
     catch(err){setError((err as Error).message)}finally{setWaiting(false)}
   }
   return <section className="wrap section narrow"><p className="eyebrow">Personalização</p><h1>Alianças sob medida</h1>{result?<div className="panel"><h2>Solicitação recebida</h2><p>Seu protocolo é <strong>{result}</strong>.</p><a className="btn" href={wa(settings,'Olá! Gostaria de continuar o atendimento do orçamento '+result+'.')}>Continuar no WhatsApp</a></div>:<><p>{model?'Modelo de referência: '+model+'.':'Conte como vocês imaginam as alianças. A equipe entra em contato para confirmar os detalhes.'}</p><form className="panel form-grid" onSubmit={submit}>
-    <label>Nome<input name="nome" maxLength={100} required autoComplete="name"/></label><label>WhatsApp<input name="whatsapp" required inputMode="tel" minLength={10} maxLength={22} autoComplete="tel"/></label><label>Cidade/UF<input name="cidade" required maxLength={100}/></label><label>Metal de interesse<select name="metal" defaultValue={params.get('metal')??''}><option value="">A definir</option>{metals.map(m=><option key={m}>{m}</option>)}</select></label><label>Primeiro aro<input type="number" name="aro1" min="1" max="80" defaultValue={params.get('aro1')??''}/></label><label>Segundo aro<input type="number" name="aro2" min="1" max="80" defaultValue={params.get('aro2')??''}/></label><label>Data desejada<input type="date" name="data"/><small>A equipe confirma a disponibilidade.</small></label><label className="span-all">Preferências<textarea name="preferencias" rows={3} maxLength={800}/></label>{boot.demo&&<p className="span-all muted">Use dados fictícios nesta prévia.</p>}{error&&<p className="error span-all" role="alert">{error}</p>}<button className="btn span-all" disabled={waiting}>{waiting?'Enviando…':'Enviar pedido de orçamento'}</button>
+    <label>Nome<input name="nome" maxLength={100} required autoComplete="name"/></label><label>WhatsApp<input name="whatsapp" required inputMode="tel" minLength={10} maxLength={22} autoComplete="tel"/></label><label>Cidade/UF<input name="cidade" required maxLength={100}/></label><label>Metal de interesse<select name="metal" defaultValue={params.get('metal')??''}><option value="">A definir</option>{metals.map(m=><option key={m}>{m}</option>)}</select></label><div className="span-all ring-configurator"><div className="ring-quantity"><div><strong>Quantidade de alianças</strong><small>Personalize cada peça do orçamento</small></div><div className="ring-stepper"><button type="button" aria-label="Diminuir quantidade" disabled={quantity<=1} onClick={()=>setQuantity(q=>q-1)}>−</button><output>{quantity}</output><button type="button" aria-label="Aumentar quantidade" disabled={quantity>=10} onClick={()=>setQuantity(q=>q+1)}>+</button></div></div>{quotePieces.slice(0,quantity).map((piece,i)=><fieldset className="ring-piece" key={i}><legend>Aliança {i+1}</legend><label>Aro<input type="number" min="1" max="80" value={piece.aro} onChange={e=>setQuotePieces(prev=>prev.map((x,j)=>i===j?{...x,aro:e.target.value}:x))}/></label><label>Gravação opcional<input maxLength={24} value={piece.gravacao} onChange={e=>setQuotePieces(prev=>prev.map((x,j)=>i===j?{...x,gravacao:e.target.value}:x))}/></label></fieldset>)}</div><label>Data desejada<input type="date" name="data"/><small>A equipe confirma a disponibilidade.</small></label><label className="span-all">Preferências<textarea name="preferencias" rows={3} maxLength={800}/></label>{boot.demo&&<p className="span-all muted">Use dados fictícios nesta prévia.</p>}{error&&<p className="error span-all" role="alert">{error}</p>}<button className="btn span-all" disabled={waiting}>{waiting?'Enviando…':'Enviar pedido de orçamento'}</button>
     </form></>}</section>
 }
 function Bag({products,cart,setCart,link,canBuy}:{products:Product[],cart:CartLine[],setCart:(cart:CartLine[])=>void,link:Link,canBuy:boolean}) {
@@ -381,9 +397,9 @@ function Bag({products,cart,setCart,link,canBuy}:{products:Product[],cart:CartLi
   if(cart.length){try {total=evaluate(products,cart).reduce((sum,line)=>sum+line.subtotal,0)} catch {valid=false}}
   return <section className="wrap section"><div className="page-heading"><h1>Sua sacola</h1></div>{!cart.length?<div className="panel"><p>Sua sacola está vazia.</p>{link('/aliancas','Explorar alianças','btn')}</div>:<div className="checkout-layout"><div>{cart.map(line=>{
     const p=products.find(p=>p.slug===line.slug), v=p?.variants.find(v=>v.id===line.variant)
-    return <article className="panel bag-item" key={line.key}><Pic src={p?.images[v?.photo??0]??p?.images[0]} alt={p?.name??''} width={180}/><div><h3>{p?link('/produto/'+p.slug,p.name):'Modelo indisponível'}</h3>{v&&<p className="muted">{[v.color??v.metal,v.width?v.width+' mm':'',v.finish].filter(Boolean).join(' · ')}</p>}{line.sizes.map((size,i)=><p key={i}>Peça {i+1} · Aro {size}{line.inscriptions[i]?' · Gravação: '+line.inscriptions[i]:''}</p>)}<p>Quantidade {line.qty}{v?' · '+money((v.price+(v.engraving??0)*line.inscriptions.filter(s=>s.trim()).length)*line.qty):''}</p><div className="actions">{v&&<button className="text-link" onClick={()=>setEdit(edit===line.key?'':line.key)}>{edit===line.key?'Fechar edição':'Editar seleção'}</button>}<button className="text-link" onClick={()=>setCart(cart.filter(x=>x.key!==line.key))}>Remover</button></div>
-    {edit===line.key&&v&&<form className="form-grid edit-bag" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setCart(cart.map(l=>l.key===line.key?{...l,sizes:l.sizes.map((_,i)=>Number(f.get('aro'+i))),inscriptions:l.inscriptions.map((_,i)=>String(f.get('text'+i)??'').trim()),qty:Number(f.get('qty'))}:l));setEdit('')}}>
-      {line.sizes.map((size,i)=><label key={i}>Aro {i+1}<select name={'aro'+i} defaultValue={size}>{v.aros.map(x=><option key={x}>{x}</option>)}</select></label>)}{v.engraving!==undefined&&line.inscriptions.map((s,i)=><label key={i}>Gravação {i+1}<input name={'text'+i} defaultValue={s} maxLength={24}/></label>)}<label>Quantidade<input name="qty" type="number" min="1" max="10" defaultValue={line.qty} required/></label><button className="btn">Salvar</button></form>}</div></article>
+    return <article className="panel bag-item" key={line.key}><Pic src={p?.images[v?.photo??0]??p?.images[0]} alt={p?.name??''} width={180}/><div><h3>{p?link('/produto/'+p.slug,p.name):'Modelo indisponível'}</h3>{v&&<p className="muted">{[v.color??v.metal,v.width?v.width+' mm':'',v.finish].filter(Boolean).join(' · ')}</p>}{line.sizes.map((size,i)=><p key={i}>Peça {i+1} · Aro {size}{line.inscriptions[i]?' · Gravação: '+line.inscriptions[i]:''}</p>)}<p>{line.qty*line.sizes.length} {line.qty*line.sizes.length===1?'aliança':'alianças'}{v?' · '+money((v.price+(v.engraving??0)*line.inscriptions.filter(s=>s.trim()).length)*line.qty):''}</p><div className="actions">{v&&<button className="text-link" onClick={()=>setEdit(edit===line.key?'':line.key)}>{edit===line.key?'Fechar edição':'Editar seleção'}</button>}<button className="text-link" onClick={()=>setCart(cart.filter(x=>x.key!==line.key))}>Remover</button></div>
+    {edit===line.key&&v&&<form className="form-grid edit-bag" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setCart(cart.map(l=>l.key===line.key?{...l,sizes:l.sizes.map((_,i)=>Number(f.get('aro'+i))),inscriptions:l.inscriptions.map((_,i)=>String(f.get('text'+i)??'').trim()),qty:l.qty}:l));setEdit('')}}>
+      {line.sizes.map((size,i)=><label key={i}>Aro {i+1}<select name={'aro'+i} defaultValue={size}>{v.aros.map(x=><option key={x}>{x}</option>)}</select></label>)}{v.engraving!==undefined&&line.inscriptions.map((s,i)=><label key={i}>Gravação {i+1}<input name={'text'+i} defaultValue={s} maxLength={24}/></label>)}<p className="span-all ring-help">Para acrescentar outras alianças com tamanhos ou gravações diferentes, volte à página do produto e faça uma nova seleção.</p><button className="btn">Salvar</button></form>}</div></article>
   })}</div><aside className="panel summary"><h3>Resumo da sacola</h3>{valid?<p className="total">Subtotal <strong>{money(total)}</strong></p>:<p className="error">Revise os aros, as gravações e a disponibilidade da sacola.</p>}<p>Entrega calculada no checkout.</p>{valid&&canBuy&&link('/checkout','Ir para o checkout','btn full')}{!canBuy&&<p>O checkout está indisponível no momento.</p>}</aside></div>}</section>
 }
 function Checkout({boot,settings,products,cart,done}:{boot:Boot,settings:Settings,products:Product[],cart:CartLine[],done:(token:string)=>void}) {
