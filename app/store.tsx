@@ -1,0 +1,449 @@
+'use client'
+import React,{useEffect,useRef,useState} from 'react'
+import type {FormEvent,ReactNode} from 'react'
+import {availability,bestPrice,delivery,digits,engravingPattern,evaluate,metals,money,norm,paymentLabels,slugify,wa} from '../lib/shop'
+import type {CartLine,Order,Product,Settings} from '../lib/shop'
+import {call,localData,stored} from '../lib/client'
+import type {Boot} from '../lib/client'
+import {Admin} from './admin'
+import {goldColors,styles} from '../lib/bridges-catalog'
+
+const icons:Record<string,ReactNode> = {
+  search:<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>,
+  bag:<><path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></>,
+  user:<><circle cx="12" cy="8" r="3.3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></>,
+  menu:<path d="M4 6h16M4 12h16M4 18h16"/>,
+  shield:<><path d="M12 22s7-4 7-11V5l-7-3-7 3v6c0 7 7 11 7 11Z"/><path d="m9 12 2 2 4-4"/></>,
+  diamond:<path d="m3 9 4-5h10l4 5-9 12L3 9Zm0 0h18M8 9l4 12 4-12"/>,
+  ruler:<><path d="m3 16 13-13 5 5L8 21 3 16Z"/><path d="m7 12 2 2m2-6 2 2m2-6 2 2"/></>,
+  pin:<><path d="M19 10c0 6-7 11-7 11S5 16 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></>,
+  chat:<><path d="M20.5 11.5a8.5 8.5 0 0 1-12.7 7.4L4 20l1.2-3.8a8.5 8.5 0 1 1 15.3-4.7Z"/><path d="M9 8c0 3 2 5 5 6l1-1.5-2-.8-.8.8a6 6 0 0 1-2.7-2.7l.7-.9L9.5 7Z"/></>,
+}
+export function Icon({name}:{name:string}) {return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>}
+export function Pic({src,alt,priority=false,cls,width=0}:{src?:string,alt:string,priority?:boolean,cls?:string,width?:number}) {
+  let image=src
+  if(width&&src?.startsWith('https://cdn.shopify.com/')){
+    const url=new URL(src)
+    url.searchParams.set('width',String(width))
+    image=url.href
+  }
+  return image?<img src={image} alt={alt} className={cls} loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding={priority?'sync':'async'}/>:<div className={'image-placeholder '+(cls??'')}/>
+}
+
+export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:string}) {
+  const [path,setPath]=useState(initialPath)
+  const [products,setProducts]=useState(boot.products)
+  const [settings,setSettings]=useState(boot.settings)
+  const [cart,setCart]=useState<CartLine[]>([])
+  const [ready,setReady]=useState(false)
+  const [menu,setMenu]=useState(false)
+  const [search,setSearch]=useState(false)
+  const [searchText,setSearchText]=useState('')
+  const refresh=()=>{if(boot.local){const data=localData();setProducts(data.products.filter(p=>p.published));setSettings(data.settings)}}
+  useEffect(()=>{
+    const sync=()=>{setPath(boot.local&&location.hash?location.hash.slice(1):location.pathname+location.search);refresh()}
+    sync();setCart(stored('bridges-cart-'+(boot.local?'preview':'shop'),[]));setReady(true)
+    window.addEventListener('popstate',sync)
+    window.addEventListener('hashchange',sync)
+    return ()=>{window.removeEventListener('popstate',sync);window.removeEventListener('hashchange',sync)}
+  },[boot.local])
+  useEffect(()=>{if(ready) localStorage.setItem('bridges-cart-'+(boot.local?'preview':'shop'),JSON.stringify(cart))},[cart,ready,boot.local])
+  function go(next:string,scroll=true) {
+    if(boot.local) history.pushState(null,'','#'+next)
+    else history.pushState(null,'',next)
+    setPath(next);setMenu(false);setSearch(false);refresh()
+    if(scroll) window.scrollTo(0,0)
+  }
+  const link=(url:string,children:ReactNode,cls?:string)=><a href={boot.local?'#'+url:url} className={cls} onClick={e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();go(url)}}}>{children}</a>
+  const pathname=path.split('?')[0]
+  const params=new URLSearchParams(path.split('?')[1])
+  const product=products.find(p=>pathname==='/produto/'+p.slug)
+  const title=product?.name??({'/aliancas':'Alianças','/sob-medida':'Sob Medida','/guia-de-aros':'Guia de Aros','/sobre':'Sobre a Bridges','/sacola':'Sacola','/checkout':'Checkout','/acompanhar':'Acompanhar pedido','/admin':'Painel Bridges'} as Record<string,string>)[pathname]
+  useEffect(()=>{document.title=pathname!=='/'&&title?title+' | Bridges Alianças':'Bridges Alianças | Alianças em Curitiba'},[title,pathname])
+  const add=(line:CartLine)=>{setCart(prev=>[...prev,line]);go('/sacola')}
+  const curated=styles.filter(style=>products.some(p=>p.styles?.includes(style.id)))
+  const hasCatalog=curated.length>0
+  const hasPricedProducts=products.some(p=>p.sale!=='quote')
+  const hasMixedSources=products.some(p=>p.official)&&products.some(p=>!p.official)
+  const cards=(items:Product[],tone?:string|null)=><div className="cards">{items.map(p=>{
+    const choice=tone?p.variants.find(v=>v.color===tone):undefined
+    const photo=choice?.photo??0
+    const detail=p.images.length>p.variants.length?p.variants.length:photo===0?1:0
+    const href='/produto/'+p.slug+(choice?.color?'?cor='+encodeURIComponent(choice.color):'')
+    const price=bestPrice(p)
+    const badge=p.facts?.Material||(p.collection==='Material sob consulta'?p.facts?.Perfil:p.collection)
+    return <article className="product-card" key={p.slug}>
+      {link(href,<><div className={'card-image '+(p.styles?'catalog-image':'')}><Pic src={p.images[photo]??p.images[0]} alt={p.name} width={550}/>{p.images[detail]&&p.images[detail]!==p.images[photo]&&<Pic src={p.images[detail]} alt="" cls="alt-photo" width={550}/>}</div><div className="card-meta">{badge}<span>{p.facts?.Referência??(p.sale==='pair'?'Por par':p.sale==='unit'?'Por unidade':'Sob medida')}</span></div><h3>{p.name}</h3><div className="card-price">{p.sale==='quote'?'Sob consulta':Number.isFinite(price)?(p.variants.some(v=>v.stock!==0&&v.price>price)?'A partir de ':'')+money(price):'Indisponível'}</div></>)}
+    </article>
+  })}</div>
+  const genericWhatsapp=wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')
+  function submitSearch(e:FormEvent) {e.preventDefault();go('/aliancas?q='+encodeURIComponent(searchText))}
+  let content:ReactNode
+  if(pathname==='/') content=<>
+    <HomeHero settings={settings} hasCatalog={hasCatalog} link={link} whatsapp={genericWhatsapp}/>
+    <div className="benefits home-benefits"><div className="wrap benefits-in"><span><Icon name="diamond"/>Personalização sob medida</span><span><Icon name="shield"/>Garantia de fabricação vitalícia</span><span><Icon name="ruler"/>Orientação para escolher os aros</span><span><Icon name="pin"/>Curitiba e região</span></div></div>
+    <BridgesHighlights products={products} link={link}/>
+    {hasCatalog&&<section className="wrap section profiles"><div className="section-heading"><div><p className="eyebrow">Coleções Bridges</p><h2>Encontre o seu estilo</h2></div>{link('/aliancas','Ver catálogo oficial','text-link')}</div><div className="profiles-grid">{curated.map(style=>{
+      const sample=products.find(p=>p.slug===style.sample)??products.find(p=>p.styles?.includes(style.id))
+      return <React.Fragment key={style.id}>{link('/aliancas?estilo='+style.id,<><Pic src={sample?.images[0]} alt="" width={420}/><strong>{style.name}</strong></>,'profile-card')}</React.Fragment>
+    })}</div></section>}
+    {hasCatalog&&<BridgesEditorial link={link}/>}
+    <section className="wrap section split"><div className="atelier-photo"><Pic src={hasCatalog?'/img/editorial/detalhes.webp':boot.demo?'/img/atelier.webp':settings.hero} alt="Detalhe de uma aliança"/></div><div><p className="eyebrow">Atendimento personalizado</p><h2>Crie suas alianças sob medida</h2><p>Escolha o modelo, os aros e os detalhes de cada peça com a ajuda da equipe Bridges.</p>{link('/sob-medida','Solicitar orçamento','btn gold home-gold')}</div></section>
+    <section className="bridges-care" aria-label="Guia de aros e garantia">
+      <div className="wrap bridges-care-grid">
+        <article className="bridges-care-card">
+          <span className="bridges-care-icon"><Icon name="ruler"/></span>
+          <div><h2>Encontre o seu aro</h2><p>Aprenda a medir uma aliança que já serve bem e tenha mais segurança na escolha.</p>
+            {link('/guia-de-aros','Ver guia de aros','text-link')}
+          </div>
+        </article>
+        <article className="bridges-care-card">
+          <span className="bridges-care-icon"><Icon name="shield"/></span>
+          <div><h2>Garantia vitalícia</h2><p>Cobertura para defeitos de fabricação. A equipe Bridges pode orientar sobre polimento, solda e ajustes.</p>
+            {settings.policies.garantia?link('/politicas/garantia','Consultar condições','text-link'):<a className="text-link" href={genericWhatsapp}>Consultar condições</a>}
+          </div>
+        </article>
+      </div>
+    </section>
+    <section className="wrap section narrow"><h2>Perguntas frequentes</h2>{settings.faq.map(([q,a])=><details key={q}><summary>{q}</summary><p>{a}</p></details>)}</section>
+  </>
+  else if(pathname==='/aliancas'||pathname.startsWith('/aliancas/')) {
+    const collection=metals.find(m=>slugify(m)===pathname.split('/')[2])??''
+    const q=params.get('q')??''
+    const color=params.get('cor')
+    const official=params.get('origem')==='oficial'
+    const style=curated.find(item=>item.id===params.get('estilo'))
+    const matching=products.filter(p=>{
+      if((collection&&p.collection!==collection)||(official&&!p.official)||(style&&!p.styles?.includes(style.id)))return false
+      const keywords=[p.name,p.description,...Object.values(p.facts??{}),...p.variants.flatMap(v=>[v.sku,v.color??v.metal,v.finish,String(v.width),v.stones??''])]
+      if(q&&!norm(keywords.join(' ')).includes(norm(q)))return false
+      return p.variants.some(v=>(!color||v.color===color)&&(!params.get('largura')||v.width===Number(params.get('largura')))&&(!params.get('acabamento')||v.finish===params.get('acabamento'))&&(!params.get('disponibilidade')||availability(v,p)===params.get('disponibilidade'))&&(!params.get('max')||(p.sale!=='quote'&&v.price<=Math.round(Number(params.get('max'))*100))))
+    })
+    if(params.get('ordem')==='preco')matching.sort((a,b)=>(a.sale==='quote'?Infinity:bestPrice(a))-(b.sale==='quote'?Infinity:bestPrice(b)))
+    if(params.get('ordem')==='nome')matching.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))
+    const pages=Math.max(1,Math.ceil(matching.length/24))
+    const rawPage=Number(params.get('pagina'))
+    const page=Number.isSafeInteger(rawPage)?Math.max(1,Math.min(pages,rawPage)):1
+    const pageUrl=(n:number)=>{const next=new URLSearchParams(params);if(n>1)next.set('pagina',String(n));else next.delete('pagina');return pathname+(next.size?'?'+next:'')}
+    const baseQuery=official?'?origem=oficial':''
+    const styleUrl=(id:string)=>'/aliancas'+(official?'?origem=oficial&':'?')+'estilo='+id
+    function apply(e:FormEvent<HTMLFormElement>) {
+      e.preventDefault()
+      const next=new URLSearchParams()
+      for(const [k,v] of new FormData(e.currentTarget))if(v)next.set(k,String(v))
+      go(pathname+(next.size?'?'+next:''),false)
+    }
+    const widths=[...new Set(products.flatMap(p=>p.variants.map(v=>v.width)).filter(Boolean))].sort((a,b)=>a-b).map(String)
+    const finishes=[...new Set(products.flatMap(p=>p.variants.map(v=>v.finish)).filter(Boolean))].sort()
+    const options:[string,string,string[]][]=[['cor','Cor do ouro',goldColors],['largura','Largura (mm)',widths],['acabamento','Acabamento',finishes],['disponibilidade','Disponibilidade',['Pronta entrega','Sob encomenda','Sob consulta','Indisponível']]]
+    content=<section className="wrap section catalog"><div className="page-heading"><p className="eyebrow">Coleção Bridges</p><h1>{style?.name||collection||(official?'Catálogo oficial':'Alianças e anéis')}</h1></div>
+      <nav className="collection-tabs" aria-label="Coleções">{link('/aliancas','Todos os modelos',(!official||!hasMixedSources)&&!style?'active':'')}{hasMixedSources&&link('/aliancas?origem=oficial','Catálogo oficial',official&&!style?'active':'')}{curated.map(item=><React.Fragment key={item.id}>{link(styleUrl(item.id),item.name,style?.id===item.id?'active':'')}</React.Fragment>)}</nav>
+      <details className="filters" open={!!q||!!color||options.some(([id])=>!!params.get(id))||!!params.get('max')||!!params.get('ordem')}><summary>Buscar, filtrar e ordenar</summary><form key={path} onSubmit={apply}>
+      {style&&<input type="hidden" name="estilo" value={style.id}/>}
+      {official&&<input type="hidden" name="origem" value="oficial"/>}
+      <label>Busca<input name="q" defaultValue={q} placeholder="Nome, referência ou detalhe"/></label>
+      {options.filter(([, ,values])=>values.length).map(([id,label,values])=><label key={id}>{label}<select name={id} defaultValue={params.get(id)??''}><option value="">Todas</option>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
+      {hasPricedProducts&&!official&&<label>Até R$<input type="number" min="0" name="max" defaultValue={params.get('max')??''}/></label>}<label>Ordenar<select name="ordem" defaultValue={params.get('ordem')??''}><option value="">Destaques</option>{hasPricedProducts&&!official&&<option value="preco">Menor preço</option>}<option value="nome">Nome</option></select></label><div className="actions"><button className="btn">Aplicar</button>{link(style?styleUrl(style.id):pathname+baseQuery,'Limpar','text-link')}</div>
+      </form></details><p className="muted catalog-count">{matching.length} {matching.length===1?'modelo':'modelos'}</p>{matching.length?cards(matching.slice((page-1)*24,page*24),color):<p>Nenhum modelo encontrado.</p>}
+      {pages>1&&<nav className="pagination" aria-label="Páginas do catálogo">{page>1&&link(pageUrl(page-1),'Anterior','btn light')}<span>Página {page} de {pages}</span>{page<pages&&link(pageUrl(page+1),'Próxima','btn light')}</nav>}
+    </section>
+  } else if(product) content=<><Configure key={product.slug+'-'+(params.get('cor')??'')} product={product} initialColor={params.get('cor')} settings={settings} link={link} go={go} add={add} canBuy={boot.checkout}/><section className="wrap section"><h2>Veja também</h2>{cards(products.filter(p=>p.slug!==product.slug&&p.variants.some(v=>v.stock!==0)).slice(0,3))}</section></>
+  else if(pathname==='/guia-de-aros') content=<section className="wrap section narrow"><h1>Guia de Aros</h1><AroGuide settings={settings} demo={boot.demo}/></section>
+  else if(pathname==='/sob-medida') content=<QuoteForm key={path} boot={boot} settings={settings} params={params}/>
+  else if(pathname==='/sacola') content=<Bag products={products} cart={cart} setCart={setCart} link={link} canBuy={boot.checkout}/>
+  else if(pathname==='/checkout') content=<Checkout boot={boot} settings={settings} products={products} cart={cart} done={(token)=>{setCart([]);go('/acompanhar?token='+encodeURIComponent(token))}}/>
+  else if(pathname==='/acompanhar') content=<Track key={path} boot={boot} token={params.get('token')??''} go={go} refresh={refresh} retry={items=>{setCart(items.map(item=>({key:crypto.randomUUID(),slug:item.slug,variant:item.variant,sizes:item.sizes,inscriptions:item.inscriptions,qty:item.qty})));go('/sacola')}}/>
+  else if(pathname==='/admin') content=<Admin boot={boot} refresh={refresh}/>
+  else if(pathname==='/sobre') content=<section className="wrap section narrow"><p className="eyebrow">Curitiba e região metropolitana</p><h1>Sobre a Bridges</h1><p>A Bridges Alianças desenvolve peças em ouro, prata e metais combinados, com atendimento para escolher o modelo e personalizar cada detalhe.</p><p>Para desenvolver um par sob medida ou consultar a disponibilidade em outra região, converse com a equipe.</p><a href={genericWhatsapp} className="btn">Falar com uma consultora</a></section>
+  else if(pathname.startsWith('/politicas/')&&settings.policies[pathname.split('/')[2]]) content=<section className="wrap section narrow"><h1>{policyNames[pathname.split('/')[2]]??'Informações da loja'}</h1><p className="policy-copy">{settings.policies[pathname.split('/')[2]]}</p></section>
+  else content=<section className="wrap section narrow"><h1>Página indisponível</h1>{link('/aliancas','Ver alianças','btn')}</section>
+  return <Frame settings={settings} boot={boot} link={link} menu={menu} setMenu={setMenu} search={search} setSearch={setSearch} searchText={searchText} setSearchText={setSearchText} submitSearch={submitSearch} quantity={cart.reduce((sum,x)=>sum+x.qty,0)}>{content}</Frame>
+}
+type Link = (url:string,children:ReactNode,cls?:string)=>ReactNode
+const heroOffers = [
+  {
+    id:'sob-medida',title:'Feitas sob medida.',emphasis:'Para vocês.',label:'Personalização',
+    copy:'Converse com a Bridges para escolher o aro e os detalhes de cada aliança.',cta:'Ver opções sob medida',href:'/sob-medida',
+    image:'/img/campanha/joia-sob-medida.webp',mobile:'/img/campanha/joia-sob-medida-mobile.webp'
+  },
+  {
+    id:'cores',title:'Três tons de ouro.',emphasis:'Qual é o seu?',label:'Três tons de ouro',
+    copy:'Compare o brilho do ouro amarelo, branco e rosé.',cta:'Conhecer a coleção',href:'/aliancas',
+    image:'/img/campanha/joia-tons.webp',mobile:'/img/campanha/joia-tons-mobile.webp'
+  }
+]
+
+function HomeHero({settings,hasCatalog,link,whatsapp}:{settings:Settings,hasCatalog:boolean,link:Link,whatsapp:string}) {
+  const [slide,setSlide]=useState(0)
+  const [playing,setPlaying]=useState(true)
+  const [over,setOver]=useState(false)
+  const [focused,setFocused]=useState(false)
+  const [visible,setVisible]=useState(true)
+  const defaultTitle=settings.heroTitle==='Duas alianças. Uma história só de vocês.'
+  const first={
+    id:'bridges',title:defaultTitle?'Duas alianças.':settings.heroTitle,emphasis:defaultTitle?'Uma história de vocês.':'',
+    label:'Alianças em Curitiba',copy:'Alianças em ouro para celebrar o momento de vocês e usar todos os dias.',
+    cta:'Ver catálogo',href:'/aliancas',
+    image:settings.hero==='/img/hero.webp'?'/img/campanha/joia-compromisso.webp':settings.hero,
+    mobile:settings.hero==='/img/hero.webp'&&settings.heroMobile==='/img/hero-mobile.webp'?'/img/campanha/joia-compromisso-mobile.webp':settings.heroMobile
+  }
+  const slides=hasCatalog?[first,...heroOffers]:[first]
+  const current=slide%slides.length
+  const rotating=slides.length>1&&playing&&visible&&!focused&&!over
+
+  useEffect(()=>{
+    const motion=window.matchMedia('(prefers-reduced-motion: reduce)')
+    const syncMotion=()=>setPlaying(!motion.matches)
+    const syncVisibility=()=>setVisible(!document.hidden)
+    syncMotion()
+    syncVisibility()
+    motion.addEventListener('change',syncMotion)
+    document.addEventListener('visibilitychange',syncVisibility)
+    return ()=>{
+      motion.removeEventListener('change',syncMotion)
+      document.removeEventListener('visibilitychange',syncVisibility)
+    }
+  },[])
+
+  useEffect(()=>{
+    if(!rotating)return
+    const timer=window.setTimeout(()=>setSlide((current+1)%slides.length),6500)
+    return ()=>window.clearTimeout(timer)
+  },[current,rotating,slides.length])
+
+  const step=(delta:number)=>setSlide((current+delta+slides.length)%slides.length)
+  return <section className="bridges-hero" aria-label="Destaques da Bridges" aria-roledescription="carrossel"
+      onPointerEnter={e=>{if(e.pointerType==='mouse')setOver(true)}} onPointerLeave={()=>setOver(false)}
+      onFocusCapture={e=>setFocused(!(e.target instanceof HTMLElement&&e.target.closest('[data-rotation-toggle]')))}
+      onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
+    <h1 className="bridges-sr-only">{settings.heroTitle}</h1>
+    <div className="bridges-hero-scenes">
+      {slides.map((item,i)=>{
+        const active=current===i
+        return <div className={'bridges-hero-scene '+(active?'is-active':'')} key={item.id} data-scene={item.id}
+            role="group" aria-roledescription="slide" aria-label={item.label} aria-hidden={!active} inert={!active}>
+          {item.image&&<picture aria-hidden="true">{item.mobile&&<source media="(max-width: 680px)" srcSet={item.mobile}/>}<Pic src={item.image} alt="" priority={i===0}/></picture>}
+          <div className="wrap bridges-hero-copy"><div className="bridges-hero-panel">
+            <p className="eyebrow">{item.label}</p>
+            <h2 className="bridges-hero-title">{item.title}{item.emphasis&&<em>{item.emphasis}</em>}</h2>
+            <p className="bridges-hero-text">{item.copy}</p>
+            <div className="actions">{link(item.href,item.cta,'btn gold home-gold')}<a className="btn ghost" href={whatsapp}>Falar com uma consultora</a></div>
+          </div></div>
+        </div>
+      })}
+    </div>
+    {slides.length>1&&<div className="wrap bridges-hero-rail" aria-label="Controles do carrossel">
+      <button type="button" className="bridges-hero-arrow" aria-label="Banner anterior" onClick={()=>step(-1)}><span aria-hidden="true">‹</span></button>
+      <div className="bridges-hero-dots">{slides.map((item,i)=><button key={item.id} type="button" aria-label={'Exibir '+item.label} aria-pressed={current===i} onClick={()=>setSlide(i)}><span/></button>)}</div>
+      <button type="button" className="bridges-hero-arrow" aria-label="Próximo banner" onClick={()=>step(1)}><span aria-hidden="true">›</span></button>
+      <button type="button" className="bridges-hero-rotation" data-rotation-toggle aria-label={playing?'Pausar rotação automática':'Retomar rotação automática'} onClick={()=>setPlaying(value=>!value)}>{playing?'Pausar':'Reproduzir'}</button>
+    </div>}
+  </section>
+}
+const homeSelection=[
+  {slug:'catalogo-mc02',title:'Aliança meia cana'},
+  {slug:'alianca-rt108',title:'Aliança reta com frisos'},
+  {slug:'alianca-cv163',title:'Aliança côncava facetada'},
+  {slug:'catalogo-ane03',title:'Anel dourado'}
+]
+function BridgesHighlights({products,link}:{products:Product[],link:Link}) {
+  const selected=homeSelection.flatMap(item=>{
+    const product=products.find(p=>p.slug===item.slug)
+    return product?[{product,title:item.title,image:'/img/destaques/'+item.slug+'.webp'}]:[]
+  })
+  if(!selected.length)return null
+  return <section className="bridges-selection" aria-labelledby="bridges-selection-title">
+    <div className="wrap">
+      <div className="bridges-selection-heading">
+        <div>
+          <h2 id="bridges-selection-title">Peças em destaque</h2>
+          <p>Conheça alguns dos modelos do catálogo oficial da Bridges.</p>
+        </div>
+        {link('/aliancas','Ver catálogo completo','btn gold home-gold')}
+      </div>
+      <div className="bridges-selection-grid">{selected.map(({product,title,image})=><article className="bridges-selection-card" key={product.slug}>
+        {link('/produto/'+product.slug,<><div className="bridges-selection-photo"><Pic src={image} alt={product.name}/></div>
+          <div className="bridges-selection-info">
+            <p>{product.facts?.Referência??product.variants[0]?.sku} <span>Sob consulta</span></p>
+            <h3>{title}</h3>
+            <span className="bridges-selection-detail">Ver peça</span>
+          </div>
+        </>,'bridges-selection-link')}
+      </article>)}</div>
+    </div>
+  </section>
+}
+function BridgesEditorial({link}:{link:Link}) {
+  return <section className="bridges-editorial" aria-label="Estilos e tons de ouro">
+    <div className="wrap bridges-editorial-grid">
+      <article className="bridges-story">
+        <Pic src="/img/editorial/noivos.webp" alt="Casal de noivos mostrando uma aliança"/>
+        <div className="bridges-story-copy">
+          <h2>O começo de um <em>para sempre.</em></h2>
+          <p>Escolham juntos as alianças que vão acompanhar a história de vocês.</p>
+          {link('/aliancas?estilo=meia-cana','Ver alianças clássicas','btn gold home-gold')}
+        </div>
+      </article>
+      <article className="bridges-tones">
+        <h2>Três tons de ouro</h2>
+        <p>Escolha uma cor para explorar os modelos disponíveis.</p>
+        <ul className="bridges-tone-list">{goldColors.map(color=><li key={color}>{link('/aliancas?cor='+encodeURIComponent(color),<>
+          <span className={'bridges-metal-sample '+slugify(color)} aria-hidden="true"/>
+          <span>{color}</span><span className="bridges-tone-chevron" aria-hidden="true">›</span>
+        </>,'bridges-tone-link')}</li>)}</ul>
+      </article>
+    </div>
+  </section>
+}
+function Brand(){return <span className="brand-lockup"><Pic src="/img/bridges-mark.webp" alt="" priority/><span>Bridges<small>Alianças</small></span></span>}
+const policyNames:Record<string,string>={privacidade:'Privacidade',compra:'Compra',entrega:'Entrega',trocas:'Trocas',garantia:'Garantia'}
+function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,searchText,setSearchText,submitSearch,quantity}:{children:ReactNode,settings:Settings,boot:Boot,link:Link,menu:boolean,setMenu:(b:boolean)=>void,search:boolean,setSearch:(b:boolean)=>void,searchText:string,setSearchText:(s:string)=>void,submitSearch:(e:FormEvent)=>void,quantity:number}) {
+  return <><a className="skip" href="#conteudo" onClick={e=>{e.preventDefault();document.getElementById('conteudo')?.focus()}}>Ir ao conteúdo</a><div className="top-strip">{boot.demo?'PRÉVIA DEMONSTRATIVA · SEM COBRANÇAS REAIS':'ALIANÇAS PERSONALIZADAS EM CURITIBA E REGIÃO'}</div><header className="site-header">
+    <div className="wrap nav"><button className="icon mobile-menu" aria-label="Menu" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Icon name="menu"/></button>{link('/',<Brand/>,'brand')}
+    <nav className={menu?'open':''} aria-label="Navegação principal">{link('/aliancas','Alianças')}{link('/sob-medida','Sob Medida')}{link('/guia-de-aros','Guia de Aros')}{link('/sobre','Sobre a Bridges')}</nav>
+    <div className="nav-tools"><button className="icon" aria-label="Buscar" aria-expanded={search} onClick={()=>setSearch(!search)}><Icon name="search"/></button>{link('/acompanhar',<span aria-label="Acompanhar pedido"><Icon name="user"/></span>,'icon account')}{boot.checkout&&link('/sacola',<span aria-label={'Sacola, '+quantity+' itens'}><Icon name="bag"/>{quantity>0&&<b className="counter">{quantity}</b>}</span>,'icon')}</div></div>
+    {search&&<form className="wrap searchbar" onSubmit={submitSearch}><label>Buscar alianças<input autoFocus value={searchText} onChange={e=>setSearchText(e.target.value)} placeholder="Nome, SKU ou detalhe"/></label><button className="btn">Buscar</button></form>}
+  </header>
+  <main id="conteudo" tabIndex={-1}>{children}</main>
+  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}</div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/sob-medida','Sob medida')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram}>Instagram</a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div></footer>
+  <a className="whatsapp" href={wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')} aria-label="Falar com a Bridges no WhatsApp"><Icon name="chat"/></a></>
+}
+function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(line:CartLine)=>void,canBuy:boolean}) {
+  const [variant,setVariant]=useState(p.variants.find(v=>v.color===initialColor&&v.stock!==0)?.id??p.variants.find(v=>v.stock!==0)?.id??p.variants[0]?.id)
+  const v=p.variants.find(v=>v.id===variant)
+  const count=p.sale==='unit'?1:2
+  const [sizes,setSizes]=useState<number[]>(Array(count).fill(0))
+  const [texts,setTexts]=useState<string[]>(Array(count).fill(''))
+  const [photo,setPhoto]=useState(v?.photo??0)
+  const zoom=useRef<HTMLDialogElement>(null)
+  const [contact,setContact]=useState('')
+  useEffect(()=>{setContact(location.href.split('?')[0])},[p.slug])
+  const [guide,setGuide]=useState(false)
+  const [error,setError]=useState('')
+  const total=(v?.price??0)+texts.filter(x=>x.trim()).length*(v?.engraving??0)
+  const quoteQuery=new URLSearchParams({modelo:p.name,...(v?{variante:v.sku,metal:v.metal,largura:v.width?String(v.width):'',acabamento:v.finish}:{})})
+  sizes.forEach((size,i)=>{if(size)quoteQuery.set('aro'+(i+1),String(size))})
+  texts.forEach((value,i)=>{if(value.trim())quoteQuery.set('gravacao'+(i+1),value)})
+  const spec=v?[v.color??(v.metal==='A confirmar'?'':v.metal),v.width?v.width+' mm':'',v.finish,v.stones].filter(Boolean).join(' · '):''
+  function selectVariant(next:Product['variants'][number]) {
+    setVariant(next.id)
+    setSizes(prev=>prev.map(size=>next.aros.includes(size)?size:0))
+    if(next.engraving===undefined)setTexts(Array(count).fill(''))
+    if(next.photo!==undefined)setPhoto(next.photo)
+  }
+  function buy(e:FormEvent) {
+    e.preventDefault();setError('')
+    if(!v) return
+    const line={key:crypto.randomUUID(),slug:p.slug,variant:v.id,sizes,inscriptions:texts.map(s=>s.trim()),qty:1}
+    try {evaluate([p],[line]);add(line)} catch(err){setError((err as Error).message)}
+  }
+  return <section className="wrap section product-page"><p className="crumb">{link('/aliancas','Alianças')} <span>/</span> {p.name}</p><div className="product-layout">
+    <div><button type="button" className="gallery-main" aria-label="Ampliar foto" disabled={!p.images[photo]} onClick={()=>zoom.current?.showModal()}><Pic src={p.images[photo]} alt={p.name} priority width={1100}/></button><div className="thumbs">{p.images.map((src,i)=><button key={src} onClick={()=>setPhoto(i)} aria-pressed={photo===i} aria-label={'Ver foto '+(i+1)}><Pic src={src} alt="" width={180}/></button>)}</div></div>
+    <div className="product-description"><p className="eyebrow">{p.facts?.Material??p.facts?.Perfil??p.collection}</p><h1>{p.name}</h1><p className="lead">{p.description}</p>{v&&<p className="muted">{availability(v,p)}{v.days>0&&p.sale!=='quote'?' · '+v.days+' dias úteis de produção':''}</p>}
+    <p className="product-price">{p.sale==='quote'?'Sob consulta':v?money(total):'Indisponível'} {p.sale!=='quote'&&<small>{count===2?'pelo par':'por unidade'}</small>}{v?.sku&&<small className="product-sku">Ref. {v.sku}</small>}</p>
+    <form onSubmit={buy}>{p.variants.length>1&&(
+      p.variants.every(option=>option.color)?<fieldset className="tone-picker"><legend>Cor do ouro</legend><div className="tone-options">{p.variants.map(option=><label key={option.id} className="tone-option"><input type="radio" name="gold-color" checked={variant===option.id} disabled={option.stock===0} onChange={()=>selectVariant(option)}/><span className={'tone-dot '+slugify(option.color??'')}/>{option.color}</label>)}</div></fieldset>:
+      <label>Configuração<select value={variant} onChange={e=>{const next=p.variants.find(opt=>opt.id===e.target.value);if(next)selectVariant(next)}}>{p.variants.map(o=><option key={o.id} value={o.id} disabled={o.stock===0}>{[o.color??o.metal,o.width?o.width+' mm':'',o.finish,o.stones,o.stock===0?'Indisponível':''].filter(Boolean).join(' · ')}</option>)}</select></label>
+    )}
+
+    {p.sale!=='quote'&&v&&<><div className="inline-label"><strong>Medidas do {count===2?'par':'modelo'}</strong><button type="button" className="text-link" onClick={()=>setGuide(!guide)} aria-expanded={guide}>Como descobrir meu aro?</button></div>{guide&&<AroGuide settings={settings}/>}
+      <div className="two-col ring-fields">{sizes.map((size,i)=><label key={i}>{count===1?'Aro da aliança':i===0?'Aro da primeira aliança':'Aro da segunda aliança'}<select required={canBuy} value={size||''} onChange={e=>setSizes(prev=>prev.map((x,j)=>i===j?+e.target.value:x))}><option value="">Selecionar aro</option>{v.aros.map(s=><option key={s} value={s}>{s}</option>)}</select></label>)}</div>
+      {v.engraving!==undefined&&<div className="engraving"><div className="inline-label"><strong>Gravação opcional</strong><span>{v.engraving?money(v.engraving)+' por aliança':'Incluída'}</span></div><div className="two-col">{texts.map((t,i)=><label key={i}>{count===1?'Gravação':i===0?'Primeira gravação':'Segunda gravação'}<input value={t} maxLength={24} placeholder={i===0?'Ex. Sempre juntos':'Ex. 18.10.2026'} onChange={e=>setTexts(prev=>prev.map((x,j)=>i===j?e.target.value:x))}/></label>)}</div><small>Até 24 caracteres por peça. Letras, números, espaços e sinais . , ' &amp; + / -</small>{texts.some(t=>t.trim())&&<p className="preview-inscription">Prévia {texts.map((t,i)=>t.trim()&&<span key={i}>{i+1}. {t}</span>)}</p>}{texts.some(t=>!engravingPattern.test(t))&&<p className="error">Use os caracteres aceitos na gravação.</p>}</div>}
+    </>}
+    {p.facts&&Object.keys(p.facts).length>0?<dl className="product-spec">{Object.entries(p.facts).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>:spec&&<p className="spec">{spec}</p>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    {p.sale==='quote'||!canBuy?<button type="button" className="btn full" onClick={()=>go('/sob-medida?'+quoteQuery)}>Solicitar orçamento</button>:<div className="buy-bar"><button className="btn full" disabled={!v||v.stock===0||texts.some(t=>!engravingPattern.test(t))}>Adicionar à sacola</button></div>}</form>
+    <a className="text-link product-chat" href={wa(settings,['Olá! Gostaria de saber mais sobre '+p.name+'.',v?.sku?'Referência: '+v.sku:'',contact,spec,sizes.filter(Boolean).length?'Aros: '+sizes.map(x=>x||'a definir').join(' / '):''].filter(Boolean).join('\n'))}>Consultar pelo WhatsApp</a>
+    </div></div><dialog ref={zoom} className="zoom" aria-label="Foto ampliada"><button className="btn" onClick={()=>zoom.current?.close()}>Fechar foto</button><Pic src={p.images[photo]} alt={p.name}/></dialog></section>
+}
+function AroGuide({settings,demo=false}:{settings:Settings,demo?:boolean}) {
+  return <div className="aro-guide"><div className="ruler-diagram" aria-hidden="true"><span>diâmetro interno</span></div><ol><li>Escolha uma aliança que já sirva bem no dedo certo.</li><li>Com régua milimetrada, meça o espaço interno de uma borda à outra, passando pelo centro da peça.</li><li>{settings.aroGuide.length?'Compare o diâmetro com a tabela.':'Informe o diâmetro à Bridges para confirmar o tamanho.'}</li></ol><p>A medição em casa é uma estimativa. Largura e perfil da aliança podem influenciar o conforto.</p>{!!settings.aroGuide.length&&<table><caption>{demo?'Exemplo de tabela de aros':'Tabela de aros'}</caption><thead><tr><th>Aro</th><th>Diâmetro interno</th></tr></thead><tbody>{settings.aroGuide.map(x=><tr key={x.size}><td>{x.size}</td><td>{x.diameter.toLocaleString('pt-BR',{minimumFractionDigits:1})} mm</td></tr>)}</tbody></table>}<a href={wa(settings,'Olá! Gostaria de confirmar a medida do meu aro.')} className="text-link">Confirmar com uma consultora</a></div>
+}
+function QuoteForm({boot,settings,params}:{boot:Boot,settings:Settings,params:URLSearchParams}) {
+  const [result,setResult]=useState('')
+  const [error,setError]=useState('')
+  const [waiting,setWaiting]=useState(false)
+  const model=params.get('modelo')??''
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();setWaiting(true);setError('')
+    const details=Object.fromEntries(new FormData(e.currentTarget))
+    try{const response=await call<{code:string}>(boot,'quote',{...details,modelo:model,variante:params.get('variante')??'',largura:params.get('largura')??'',acabamento:params.get('acabamento')??'',gravacao1:params.get('gravacao1')??'',gravacao2:params.get('gravacao2')??''});setResult(response.code)}
+    catch(err){setError((err as Error).message)}finally{setWaiting(false)}
+  }
+  return <section className="wrap section narrow"><p className="eyebrow">Personalização</p><h1>Alianças sob medida</h1>{result?<div className="panel"><h2>Solicitação recebida</h2><p>Seu protocolo é <strong>{result}</strong>.</p><a className="btn" href={wa(settings,'Olá! Gostaria de continuar o atendimento do orçamento '+result+'.')}>Continuar no WhatsApp</a></div>:<><p>{model?'Modelo de referência: '+model+'.':'Conte como vocês imaginam as alianças. A equipe entra em contato para confirmar os detalhes.'}</p><form className="panel form-grid" onSubmit={submit}>
+    <label>Nome<input name="nome" maxLength={100} required autoComplete="name"/></label><label>WhatsApp<input name="whatsapp" required inputMode="tel" minLength={10} maxLength={22} autoComplete="tel"/></label><label>Cidade/UF<input name="cidade" required maxLength={100}/></label><label>Metal de interesse<select name="metal" defaultValue={params.get('metal')??''}><option value="">A definir</option>{metals.map(m=><option key={m}>{m}</option>)}</select></label><label>Primeiro aro<input type="number" name="aro1" min="1" max="80" defaultValue={params.get('aro1')??''}/></label><label>Segundo aro<input type="number" name="aro2" min="1" max="80" defaultValue={params.get('aro2')??''}/></label><label>Data desejada<input type="date" name="data"/><small>A equipe confirma a disponibilidade.</small></label><label className="span-all">Preferências<textarea name="preferencias" rows={3} maxLength={800}/></label>{boot.demo&&<p className="span-all muted">Use dados fictícios nesta prévia.</p>}{error&&<p className="error span-all" role="alert">{error}</p>}<button className="btn span-all" disabled={waiting}>{waiting?'Enviando…':'Enviar pedido de orçamento'}</button>
+    </form></>}</section>
+}
+function Bag({products,cart,setCart,link,canBuy}:{products:Product[],cart:CartLine[],setCart:(cart:CartLine[])=>void,link:Link,canBuy:boolean}) {
+  const [edit,setEdit]=useState('')
+  let total=0,valid=true
+  if(cart.length){try {total=evaluate(products,cart).reduce((sum,line)=>sum+line.subtotal,0)} catch {valid=false}}
+  return <section className="wrap section"><div className="page-heading"><h1>Sua sacola</h1></div>{!cart.length?<div className="panel"><p>Sua sacola está vazia.</p>{link('/aliancas','Explorar alianças','btn')}</div>:<div className="checkout-layout"><div>{cart.map(line=>{
+    const p=products.find(p=>p.slug===line.slug), v=p?.variants.find(v=>v.id===line.variant)
+    return <article className="panel bag-item" key={line.key}><Pic src={p?.images[v?.photo??0]??p?.images[0]} alt={p?.name??''} width={180}/><div><h3>{p?link('/produto/'+p.slug,p.name):'Modelo indisponível'}</h3>{v&&<p className="muted">{[v.color??v.metal,v.width?v.width+' mm':'',v.finish].filter(Boolean).join(' · ')}</p>}{line.sizes.map((size,i)=><p key={i}>Peça {i+1} · Aro {size}{line.inscriptions[i]?' · Gravação: '+line.inscriptions[i]:''}</p>)}<p>Quantidade {line.qty}{v?' · '+money((v.price+(v.engraving??0)*line.inscriptions.filter(s=>s.trim()).length)*line.qty):''}</p><div className="actions">{v&&<button className="text-link" onClick={()=>setEdit(edit===line.key?'':line.key)}>{edit===line.key?'Fechar edição':'Editar seleção'}</button>}<button className="text-link" onClick={()=>setCart(cart.filter(x=>x.key!==line.key))}>Remover</button></div>
+    {edit===line.key&&v&&<form className="form-grid edit-bag" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setCart(cart.map(l=>l.key===line.key?{...l,sizes:l.sizes.map((_,i)=>Number(f.get('aro'+i))),inscriptions:l.inscriptions.map((_,i)=>String(f.get('text'+i)??'').trim()),qty:Number(f.get('qty'))}:l));setEdit('')}}>
+      {line.sizes.map((size,i)=><label key={i}>Aro {i+1}<select name={'aro'+i} defaultValue={size}>{v.aros.map(x=><option key={x}>{x}</option>)}</select></label>)}{v.engraving!==undefined&&line.inscriptions.map((s,i)=><label key={i}>Gravação {i+1}<input name={'text'+i} defaultValue={s} maxLength={24}/></label>)}<label>Quantidade<input name="qty" type="number" min="1" max="10" defaultValue={line.qty} required/></label><button className="btn">Salvar</button></form>}</div></article>
+  })}</div><aside className="panel summary"><h3>Resumo da sacola</h3>{valid?<p className="total">Subtotal <strong>{money(total)}</strong></p>:<p className="error">Revise os aros, as gravações e a disponibilidade da sacola.</p>}<p>Entrega calculada no checkout.</p>{valid&&canBuy&&link('/checkout','Ir para o checkout','btn full')}{!canBuy&&<p>O checkout está indisponível no momento.</p>}</aside></div>}</section>
+}
+function Checkout({boot,settings,products,cart,done}:{boot:Boot,settings:Settings,products:Product[],cart:CartLine[],done:(token:string)=>void}) {
+  const [step,setStep]=useState(1)
+  const [customer,setCustomer]=useState({name:'',email:''})
+  const [address,setAddress]=useState({method:'entrega',cep:'',street:'',number:'',district:'',city:'',state:'',complement:''})
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [request,setRequest]=useState('')
+  const [cepError,setCepError]=useState('')
+  const zone=delivery(settings,address.cep,address.method==='retirada')
+  const production=Math.max(0,...cart.map(line=>products.find(p=>p.slug===line.slug)?.variants.find(v=>v.id===line.variant)?.days??0))
+  let total=0, valid=true
+  try {total=evaluate(products,cart).reduce((sum,x)=>sum+x.subtotal,0)}catch{valid=false}
+  const setField=(name:keyof typeof address,value:string)=>setAddress(a=>({...a,[name]:value}))
+  async function lookup(cep:string) {
+    setCepError('')
+    if(digits(cep).length!==8)return
+    try {
+      const r=await fetch('https://viacep.com.br/ws/'+digits(cep)+'/json/')
+      const data=await r.json()
+      if(!r.ok || data.erro) throw new Error()
+      setAddress(a=>digits(a.cep)===digits(cep)?{...a,street:data.logradouro||a.street,district:data.bairro||a.district,city:data.localidade||a.city,state:data.uf||a.state}:a)
+    } catch{setCepError('Não foi possível sugerir o endereço. Preencha os campos manualmente.')}
+  }
+  async function submit(e:FormEvent){
+    e.preventDefault();setError('')
+    if(step<3){setStep(step+1);setRequest('');return}
+    if(busy||!zone||!valid||!boot.checkout)return
+    setBusy(true)
+    const id=request||crypto.randomUUID();setRequest(id)
+    try {const order=await call<Order>(boot,'checkout',{request:id,customer,address,items:cart});if(!order.token) throw new Error('Não foi possível gerar o link do pedido.');done(order.token)}
+    catch(err){setError((err as Error).message)}finally{setBusy(false)}
+  }
+  return <section className="wrap section"><h1>Checkout</h1>{!valid||!boot.checkout?<p>Retorne à sacola para revisar os itens e a disponibilidade.</p>:<><div className="checkout-layout"><form className="panel form-grid" onSubmit={submit}><p className="eyebrow span-all">Etapa {step} de 3</p><h2 className="span-all">{['Identificação','Entrega','Pagamento'][step-1]}</h2>
+    {step===1&&<><label className="span-all">Nome completo<input required value={customer.name} maxLength={120} autoComplete="name" onChange={e=>setCustomer({...customer,name:e.target.value})}/></label><label className="span-all">E-mail<input required type="email" value={customer.email} maxLength={160} autoComplete="email" onChange={e=>setCustomer({...customer,email:e.target.value})}/></label>{boot.demo&&<p className="span-all muted">Use dados fictícios. A compra é simulada.</p>}</>}
+    {step===2&&<>{settings.pickup&&<label className="span-all">Recebimento<select value={address.method} onChange={e=>setField('method',e.target.value)}><option value="entrega">Entrega</option><option value="retirada">Retirada</option></select></label>}{address.method==='retirada'?<p className="span-all">{settings.pickupInfo}</p>:<><label>CEP<input required value={address.cep} pattern="[0-9]{5}-?[0-9]{3}" placeholder={boot.demo?'80000-000':'00000-000'} maxLength={9} inputMode="numeric" autoComplete="postal-code" onBlur={()=>lookup(address.cep)} onChange={e=>setField('cep',e.target.value)}/></label>{boot.demo&&<button type="button" className="text-link" onClick={()=>setAddress({method:'entrega',cep:'80000-000',street:'Rua de Demonstração',number:'10',district:'Centro',city:'Curitiba',state:'PR',complement:''})}>Usar endereço de teste</button>}{cepError&&<p className="span-all muted">{cepError}</p>}
+    {([['street','Rua',120],['number','Número',20],['district','Bairro',80],['city','Cidade',80],['state','UF',2],['complement','Complemento',100]] as [keyof typeof address,string,number][]).map(([name,label,max])=><label key={name}>{label}<input value={address[name]} maxLength={max} required={name!=='complement'} onChange={e=>setField(name,e.target.value)}/></label>)}
+    {digits(address.cep).length===8&&!zone&&<p className="span-all">Consulte a disponibilidade para este CEP pelo <a className="text-link" href={wa(settings,'Olá! Gostaria de consultar a disponibilidade de entrega para minha região.')}>WhatsApp</a>. Sua sacola ficará salva.</p>}</>}</>}
+    {step===3&&<><p className="span-all">{boot.demo?'Na próxima tela você poderá simular aprovação, recusa ou expiração.':'Ao criar o pedido, você receberá um link para concluir o pagamento no provedor habilitado.'}</p><p className="span-all">{address.method==='retirada'?'Retirada na loja':address.street+', '+address.number+' · '+address.city+' / '+address.state}</p>{settings.policies.compra&&<label className="check span-all"><input type="checkbox" required/>Li as condições de compra. <a target="_blank" rel="noreferrer" href="/politicas/compra">Ver condições</a></label>}</>}
+    {error&&<p className="error span-all" role="alert">{error}</p>}<div className="span-all actions">{step>1&&<button type="button" className="btn light" disabled={busy} onClick={()=>{setStep(step-1);setRequest('')}}>Voltar</button>}<button className="btn" disabled={busy||(step>1&&!zone)}>{busy?'Processando…':step===3?'Criar pedido':'Continuar'}</button></div></form>
+    <aside className="panel summary"><h3>Seu pedido</h3>{cart.map(l=><p key={l.key}>{l.qty} × {products.find(p=>p.slug===l.slug)?.name}<br/><small>{l.sizes.map((size,i)=>'Aro '+size+(l.inscriptions[i]?' · '+l.inscriptions[i]:'')).join(' / ')}</small></p>)}<p className="total">Subtotal <strong>{money(total)}</strong></p>{zone&&<><p>Entrega {money(zone.price)}</p><p>Produção {production} dia(s) útil(eis)<br/>Transporte {zone.days} dia(s) útil(eis)<br/><strong>Estimativa total {production+zone.days} dia(s) útil(eis)</strong></p><p className="total">Total <strong>{money(total+zone.price)}</strong></p></>}</aside>
+    </div></>}</section>
+}
+function Track({boot,token,go,refresh,retry}:{boot:Boot,token:string,go:(path:string)=>void,refresh:()=>void,retry:(items:CartLine[])=>void}) {
+  const [code,setCode]=useState('')
+  const [order,setOrder]=useState<Order>()
+  const [error,setError]=useState('')
+  const [note,setNote]=useState('')
+  useEffect(()=>{if(token)call<Order>(boot,'order?token='+encodeURIComponent(token)).then(setOrder).catch(e=>setError(e.message))},[token,boot])
+  async function simulate(status:string) {
+    setError('')
+    try {setOrder(await call<Order>(boot,'simulate',{token,status}));refresh()}catch(e){setError((e as Error).message)}
+  }
+  return <section className="wrap section narrow"><h1>Acompanhar pedido</h1>{error&&<p className="error" role="alert">{error}</p>}
+  {!token&&<form className="panel form-grid" onSubmit={e=>{e.preventDefault();go('/acompanhar?token='+encodeURIComponent(code.trim()))}}><label className="span-all">Código de acesso<input required value={code} onChange={e=>setCode(e.target.value)}/></label><button className="btn">Consultar</button></form>}
+  {token&&!order&&!error&&<p role="status">Consultando pedido…</p>}
+  {order&&<div className="panel"><p className="eyebrow">Pedido {order.code}</p><h2>{order.status}</h2><p>Pagamento <strong>{paymentLabels[order.payment]??order.payment}</strong></p>{order.payment==='pending'&&<p>{boot.demo?'Pagamento demonstrativo aguardando a simulação.':'Se você pagou por Pix, aguarde a confirmação do provedor.'}</p>}{order.payment==='rejected'&&<p>O pagamento foi recusado. {order.payment_url?'Use o link para tentar novamente.':'Você pode reabrir os itens na sacola.'}</p>}{order.payment==='expired'&&<p>O pagamento expirou. Você pode reabrir os itens na sacola.</p>}
+  <div>{order.items.map(item=><div className="order-line" key={item.key}><strong>{item.qty} × {item.name}</strong>{item.sizes.map((s,i)=><p key={i}>Peça {i+1} · Aro {s}{item.inscriptions[i]?' · '+item.inscriptions[i]:''}</p>)}</div>)}</div><p className="total">Total <strong>{money(order.total)}</strong></p>
+  {boot.checkout&&['rejected','expired'].includes(order.payment)&&<button className="btn light" onClick={()=>retry(order.items)}>Reabrir itens na sacola</button>}
+  {order.payment_url&&['pending','rejected'].includes(order.payment)&&<a className="btn" href={order.payment_url}>Abrir pagamento</a>}
+  {boot.demo&&order.payment==='pending'&&<div className="actions">{[['approved','Simular aprovação'],['rejected','Simular recusa'],['expired','Simular expiração']].map(([s,label])=><button className="btn light" key={s} onClick={()=>simulate(s)}>{label}</button>)}</div>}
+  <p>Guarde o link de acesso para consultar o pedido depois.</p><button className="text-link" onClick={async()=>{try{await navigator.clipboard.writeText(location.href);setNote('Link copiado.')}catch{setNote('Copie o endereço desta página.')}}}>Copiar link de acompanhamento</button><p role="status">{note}</p></div>}</section>
+}
