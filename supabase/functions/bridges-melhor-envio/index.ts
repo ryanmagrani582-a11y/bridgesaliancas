@@ -3,8 +3,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const url=Deno.env.get("SUPABASE_URL")!;
 const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const anon=Deno.env.get("SUPABASE_ANON_KEY")!;
-const token=Deno.env.get("MELHOR_ENVIO_TOKEN");
-const env=Deno.env.get("MELHOR_ENVIO_ENV")||"production";
+const token=(Deno.env.get("MELHOR_ENVIO_TOKEN")??"").trim().replace(/^Bearer\s+/i,"").trim();
+const env=(Deno.env.get("MELHOR_ENVIO_ENV")||"production").trim().toLowerCase();
 const base=env==="sandbox"?"https://sandbox.melhorenvio.com.br":"https://melhorenvio.com.br";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digits=(x:unknown)=>String(x??"").replace(/\D/g,"");
@@ -27,10 +27,37 @@ async function admin(req:Request){
 }
 async function me(path:string,method="GET",body?:unknown){
  if(!token)throw new Failure("Secret MELHOR_ENVIO_TOKEN não encontrada.",503);
- if(!["sandbox","production"].includes(env))throw new Failure("Ambiente Melhor Envio inválido.",503);
- const r=await fetch(base+"/api/v2/me/"+path,{method,headers:{Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json","User-Agent":"Bridges Aliancas (bridgesaliancas@outlook.com)"},body:body===undefined?undefined:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(20000)});
- if(!r.ok)throw new Failure("Melhor Envio retornou HTTP "+r.status+". Verifique permissões, saldo, dados e restrições no painel do provedor.",r.status===401||r.status===403?403:502);
- return await r.json();
+ if(!["sandbox","production"].includes(env))throw new Failure("MELHOR_ENVIO_ENV deve ser production ou sandbox.",503);
+ if(/[\s\x00-\x1f\x7f]/.test(token)||!/^[-A-Za-z0-9_.~+/=]+$/.test(token))throw new Failure("MELHOR_ENVIO_TOKEN contém caracteres inválidos. Cadastre apenas o token, sem aspas ou quebras de linha.",503);
+ let target=new URL(base+"/api/v2/me/"+path);
+ const allowed=env==="sandbox"?["sandbox.melhorenvio.com.br"]:["melhorenvio.com.br","www.melhorenvio.com.br"];
+ for(let hop=0;hop<3;hop++){
+  let r:Response;
+  try{
+   r=await fetch(target,{method,headers:{Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json","User-Agent":"Bridges Aliancas (bridgesaliancas@outlook.com)"},body:body===undefined?undefined:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(20000)});
+  }catch(e){
+   const msg=e instanceof Error?e.message.toLowerCase():"";
+   const kind=/timed?\s*out|timeout|abort/.test(msg)?"timeout":/certificate|tls|ssl/.test(msg)?"tls":/dns|resolve|lookup/.test(msg)?"dns":/connection|connect|socket/.test(msg)?"connect":"network";
+   console.error("melhor_envio_transport",method,path.split("?")[0],kind,e instanceof Error?e.name:"Error");
+   throw new Failure("Não foi possível conectar ao Melhor Envio ("+kind+"). O token não foi validado.",503);
+  }
+  console.info("melhor_envio_http",method,path.split("?")[0],r.status);
+  if([301,302,303,307,308].includes(r.status)){
+   const location=r.headers.get("location");
+   if(!location)throw new Failure("Melhor Envio retornou um redirecionamento sem destino.",502);
+   const next=new URL(location,target);
+   if(next.protocol!=="https:"||!allowed.includes(next.hostname)||next.username||next.password||next.port||!next.pathname.startsWith("/api/v2/me/")||method!=="GET")throw new Failure("Melhor Envio redirecionou a API (HTTP "+r.status+"). Confira se o token é do ambiente "+env+".",502);
+   target=next;continue;
+  }
+  if(r.status===401)throw new Failure("Melhor Envio: token inválido, expirado ou de outro ambiente (HTTP 401).",401);
+  if(r.status===403)throw new Failure("Melhor Envio: acesso recusado (HTTP 403). Confira as permissões do token ou bloqueio do provedor.",403);
+  if(r.status===429)throw new Failure("Melhor Envio: limite de requisições atingido (HTTP 429).",429);
+  if(!r.ok)throw new Failure("Melhor Envio retornou HTTP "+r.status+". Confira os dados, as permissões e o painel do provedor.",502);
+  if(r.status===204)return null;
+  if(!(r.headers.get("content-type")??"").toLowerCase().includes("json"))throw new Failure("Melhor Envio retornou uma página em vez de JSON. Verifique o ambiente e o acesso à API.",502);
+  try{return await r.json()}catch{throw new Failure("Melhor Envio retornou JSON inválido.",502)}
+ }
+ throw new Failure("Melhor Envio retornou redirecionamentos repetidos.",502);
 }
 const positive=(v:unknown,max:number)=>typeof v==="number"&&Number.isFinite(v)&&v>0&&v<=max;
 const totalExpress=(q:any)=>String(q?.company?.name??"").toLowerCase().replace(/[^a-z]/g,"").includes("totalexpress");
@@ -88,7 +115,7 @@ Deno.serve(async(req)=>{
   }
   await admin(req);
   if(b.action==="connection"){
-   await me("orders?limit=1");
+   await me("orders");
    return reply({connected:true,environment:env});
   }
   if(!uuid.test(b.order_id))throw new Failure("Pedido inválido.");
@@ -183,5 +210,5 @@ Deno.serve(async(req)=>{
    const [saved]=await rest(path+"&stage=eq."+row.stage,"PATCH",{stage:next,provider_status:status,tracking:String(actual.tracking??"")||null,error:next===row.stage?row.error:null,updated_at:new Date().toISOString()});return reply({shipment:saved});
   }
   throw new Failure("Ação indisponível.",404);
- }catch(e){return reply({error:e instanceof Failure?e.message:"Falha de comunicação. Confira o Melhor Envio antes de repetir operações."},e instanceof Failure?e.status:503)}
+ }catch(e){if(!(e instanceof Failure))console.error("bridges_shipping_unexpected",e instanceof Error?e.name:"Error");return reply({error:e instanceof Failure?e.message:"Falha interna na expedição. Consulte os logs da função antes de repetir operações."},e instanceof Failure?e.status:503)}
 });
