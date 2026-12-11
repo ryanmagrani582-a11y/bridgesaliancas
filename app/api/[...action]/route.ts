@@ -2,7 +2,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 import {NextRequest,NextResponse} from 'next/server'
 import {z} from 'zod'
 import {ApiError,adminState,auth,db,mediaUpload,orderByToken,rpc,sandboxMode,infinitepayMode,selectOrder} from '../../../lib/server'
-import {checkoutSchema,productSchema,quoteSchema,settingsSchema,statusSchema,shippingRequestSchema} from '../../../lib/schemas'
+import {checkoutSchema,productSchema,quoteSchema,settingsSchema,statusSchema,shippingRequestSchema,pricingSchema} from '../../../lib/schemas'
 import type {Order} from '../../../lib/shop'
 import {callbackSchema,createPayment,verifyPayment} from '../../../lib/infinitepay'
 import {calculateShipping,shippingEdge,validCPF} from '../../../lib/shipping'
@@ -111,6 +111,13 @@ export async function POST(req:NextRequest,ctx:Route){
       const response=await fetch(process.env.SUPABASE_URL+'/functions/v1/bridges-melhor-envio',{method:'POST',headers:{Authorization:'Bearer '+session,apikey:process.env.SUPABASE_PUBLISHABLE_KEY??'','Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(55000)})
       const data=await response.json().catch(()=>({error:'Resposta inválida da expedição.'}))
       return payload(data,response.status)
+    }
+    if(path==='admin/pricing'){
+      const actor=await staff(req)
+      if(actor.role!=='administrador')throw new ApiError('Acesso restrito.',403)
+      const rule=pricingSchema.parse(body)
+      const updated=await rpc<number>('bridges_set_pricing',{p_actor:actor.id,p_gram_price:rule.gram_price,p_stone_markup:rule.stone_markup})
+      return payload({ok:true,updated})
     }
     if(path.startsWith('admin/')){
       const actor=await staff(req), kind=path.split('/')[1]

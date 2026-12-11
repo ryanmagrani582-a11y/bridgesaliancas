@@ -2,10 +2,12 @@ export const metals = ['Ouro','Prata','Metais Combinados'] as const
 export const stages = ['Recebido','Em produção','Pronto','Enviado','Disponível para retirada','Entregue','Cancelado']
 export const quoteStages = ['Novo','Em atendimento','Proposta enviada','Convertido','Encerrado']
 export const paymentLabels: Record<string,string> = {pending:'Pendente',approved:'Aprovado',rejected:'Recusado',expired:'Expirado',refunded:'Estornado'}
-export type Variant = {id:string, sku:string, metal:string, width:number, finish:string, color?:string, photo?:number, stones?:string, price:number, engraving?:number, aros:number[], days:number, stock:number|null}
+export type PricingRule = {gram_price:number,stone_markup:number,updated_at?:string}
+export const defaultPricing:PricingRule={gram_price:98000,stone_markup:15}
+export type Variant = {id:string, sku:string, metal:string, width:number, finish:string, color?:string, photo?:number, stones?:string, pricingHasStone?:boolean, price:number, engraving?:number, aros:number[], days:number, stock:number|null}
 export type Package = {weight:number,height:number,width:number,length:number}
 export type ShippingRate = {id:number,name:string,company:string,price:number,days:number,insurance:number}
-export type Product = {slug:string, name:string, collection:string, description:string, images:string[], sale:'pair'|'unit'|'quote', featured:boolean, published:boolean, variants:Variant[], styles?:string[], official?:boolean, sourceUrl?:string, facts?:Record<string,string>,shippingPackage?:Package}
+export type Product = {slug:string, name:string, collection:string, description:string, images:string[], sale:'pair'|'unit'|'quote', featured:boolean, published:boolean, variants:Variant[], styles?:string[], official?:boolean, sourceUrl?:string, facts?:Record<string,string>,shippingPackage?:Package,pricingWeightGrams?:number}
 export type Zone = {name:string,from:string,to:string,price:number,days:number}
 export type Settings = {zones:Zone[],pickup:boolean, pickupInfo?:string, whatsapp:string,email:string,instagram:string,hero:string,heroTitle:string, heroMobile?:string, policies:Record<string,string>,faq:[string,string][], aroGuide:{size:number,diameter:number}[], business:string,hours:string,shippingAuthorization?:string}
 export type CartLine = {key:string, slug:string, variant:string, sizes:number[], inscriptions:string[], qty:number}
@@ -13,6 +15,9 @@ export type Snapshot = CartLine & {name:string, sku:string, metal:string, width:
 export type Order = {id:string, code:string, token?:string, created_at:string, items:Snapshot[], payment:string, status:string, total:number, shipping:number, production:number, transit:number, customer?:{name:string,email:string,cpf?:string,phone?:string}, address?:Record<string,string>, payment_url?:string,payment_review?:string,infinitepay_transaction?:string,shipping_details?:ShippingRate&{package:Package,authorization:string,quote_id:string},tracking?:string,provider_status?:string}
 export type Quote = {id:string, code:string, created_at:string, status:string, details:Record<string,string>}
 
+export const hasPricingStone=(p:Product,v:Variant)=>v.pricingHasStone??!['','sem pedra','sem pedras','nenhuma','não','nao','0'].includes((v.stones?.trim()||p.facts?.Pedras||'').trim().toLowerCase())
+export const calculatedPrice=(p:Product,v:Variant,rule:PricingRule)=>p.pricingWeightGrams?Math.round(p.pricingWeightGrams*rule.gram_price*(hasPricingStone(p,v)?1+rule.stone_markup/100:1)):v.price
+export const hasEstimate=(p:Product)=>!!p.pricingWeightGrams&&p.variants.some(v=>v.price>0&&v.stock!==0)
 export const money = (cents:number) => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents / 100)
 export const norm = (s:string) => s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim()
 export const slugify = (s:string) => norm(s).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')

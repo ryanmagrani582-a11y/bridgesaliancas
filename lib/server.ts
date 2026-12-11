@@ -1,6 +1,6 @@
-import {defaultSettings} from './shop'
+import {defaultSettings,defaultPricing} from './shop'
 import {previewBoot} from './client'
-import type {Order,Product,Quote,Settings} from './shop'
+import type {Order,Product,Quote,Settings,PricingRule} from './shop'
 import type {Boot} from './client'
 
 export const databaseConfigured=()=>!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SECRET_KEY&&process.env.SUPABASE_PUBLISHABLE_KEY)
@@ -71,11 +71,12 @@ export const selectOrder=(o:Order&{expires_at?:string},includeToken=false)=>{
 }
 export async function adminState(role:string){
   const manage=role==='administrador',service=manage||role==='atendimento'
-  const [products,data,orders,quotes,audit]=await Promise.all([
+  const [products,data,orders,quotes,audit,pricing]=await Promise.all([
     role!=='atendimento'?catalog(true):Promise.resolve([]),manage?settings():Promise.resolve(defaultSettings),
     service?db<Order[]>('bridges_orders?select=id,code,created_at,status,payment,total,shipping,production,transit,items,customer,address,payment_url,payment_review,infinitepay_transaction,shipping_details&order=created_at.desc&limit=250'):Promise.resolve([]),
     service?db<Quote[]>('bridges_quotes?select=*&order=created_at.desc&limit=250'):Promise.resolve([]),
-    manage?db('bridges_audit?select=id,actor,action,subject,created_at&order=id.desc&limit=200'):Promise.resolve([])
+    manage?db('bridges_audit?select=id,actor,action,subject,created_at&order=id.desc&limit=200'):Promise.resolve([]),
+    role!=='atendimento'?db<PricingRule[]>('bridges_pricing?select=gram_price,stone_markup,updated_at&id=eq.true').then(rows=>rows[0]??defaultPricing):Promise.resolve(defaultPricing)
   ])
-  return {products,settings:data,orders,quotes,audit,role}
+  return {products,settings:data,orders,quotes,audit,role,pricing}
 }

@@ -10,17 +10,18 @@ const https=z.url({protocol:/^https$/})
 export const media=z.union([https,z.string().regex(/^\/(?!\/)[a-zA-Z0-9_./-]+$/)]).refine(x=>!x.includes('..'))
 const variant=z.object({
   id:identifier,sku:text(80).min(1),metal:z.enum([...metals,'A confirmar']),width:z.number().nonnegative().max(40),
-  finish:text(80),color:text(60).optional(),photo:z.number().int().min(0).max(15).optional(),stones:text(80).optional(),price:cash,engraving:cash.optional(),
+  finish:text(80),color:text(60).optional(),photo:z.number().int().min(0).max(15).optional(),stones:text(80).optional(),pricingHasStone:z.boolean().optional(),price:cash,engraving:cash.optional(),
   aros:z.array(ring).min(1).max(80),days,stock:z.number().int().min(0).max(100000).nullable()
 })
 export const packageSchema=z.object({weight:z.number().positive().max(30),height:z.number().positive().max(100),width:z.number().positive().max(100),length:z.number().positive().max(100)})
 export const productSchema=z.object({
   slug:identifier,name:text(100).min(1),collection:z.enum([...metals,'Material sob consulta']),description:text(3000).min(1),
   images:z.array(media).max(16),sale:z.enum(['pair','unit','quote']),featured:z.boolean(),published:z.boolean(),
-  variants:z.array(variant).min(1).max(100),facts:z.record(text(80),text(200)).optional(),styles:z.array(identifier).max(20).optional(),official:z.boolean().optional(),sourceUrl:https.optional(),shippingPackage:packageSchema.optional()
+  variants:z.array(variant).min(1).max(100),facts:z.record(text(80),text(200)).optional(),styles:z.array(identifier).max(20).optional(),official:z.boolean().optional(),sourceUrl:https.optional(),shippingPackage:packageSchema.optional(),pricingWeightGrams:z.number().positive().max(1000).optional()
 }).refine(p=>new Set(p.variants.map(v=>v.id)).size===p.variants.length,{message:'Os identificadores das variantes precisam ser únicos.'})
   .refine(p=>!p.published||p.images.length>0,{message:'Cadastre uma foto para publicar.'})
   .refine(p=>p.sale==='quote'||p.variants.every(v=>v.price>0),{message:'Informe o preço para todas as variantes compráveis.'})
+export const pricingSchema=z.object({gram_price:z.number().int().min(1).max(5000000),stone_markup:z.number().min(0).max(100).refine(n=>Math.abs(n*100-Math.round(n*100))<0.00001,'Use até duas casas decimais.')})
 export const settingsSchema=z.object({
   zones:z.array(z.object({name:text(100),from:cep,to:cep,price:cash,days}).refine(z=>z.from<=z.to,{message:'A faixa inicial do CEP deve ser menor que a final.'})).max(200),
   pickup:z.boolean(),pickupInfo:text(400).optional(),whatsapp:z.string().regex(/^55\d{10,11}$/),email:z.email(),instagram:https,

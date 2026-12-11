@@ -1,7 +1,7 @@
 'use client'
 import React,{useEffect,useRef,useState} from 'react'
 import type {FormEvent,ReactNode} from 'react'
-import {availability,bestPrice,delivery,digits,engravingPattern,evaluate,metals,money,norm,paymentLabels,slugify,wa} from '../lib/shop'
+import {availability,bestPrice,delivery,digits,engravingPattern,evaluate,metals,money,norm,paymentLabels,slugify,wa,hasEstimate} from '../lib/shop'
 import type {CartLine,Order,Product,Settings,ShippingRate} from '../lib/shop'
 import {call,localData,stored} from '../lib/client'
 import type {Boot} from '../lib/client'
@@ -64,7 +64,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   const add=(lines:CartLine[])=>{evaluate(products,[...cart,...lines]);setCart(prev=>[...prev,...lines]);go('/sacola')}
   const curated=styles.filter(style=>products.some(p=>p.styles?.includes(style.id)))
   const hasCatalog=curated.length>0
-  const hasPricedProducts=products.some(p=>p.sale!=='quote')
+  const hasPricedProducts=products.some(p=>p.sale!=='quote'||hasEstimate(p))
   const hasMixedSources=products.some(p=>p.official)&&products.some(p=>!p.official)
   const cards=(items:Product[],tone?:string|null)=><div className="cards">{items.map(p=>{
     const choice=tone?p.variants.find(v=>v.color===tone):undefined
@@ -74,7 +74,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
     const price=bestPrice(p)
     const badge=p.facts?.Material||(p.collection==='Material sob consulta'?p.facts?.Perfil:p.collection)
     return <article className="product-card" key={p.slug}>
-      {link(href,<><div className={'card-image '+(p.styles?'catalog-image':'')}><Pic src={p.images[photo]??p.images[0]} alt={p.name} width={550}/>{p.images[detail]&&p.images[detail]!==p.images[photo]&&<Pic src={p.images[detail]} alt="" cls="alt-photo" width={550}/>}</div><div className="card-meta">{badge}<span>{p.facts?.Referência??(p.sale==='pair'?'Por par':p.sale==='unit'?'Por unidade':'Sob medida')}</span></div><h3>{p.name}</h3><div className="card-price">{p.sale==='quote'?'Sob consulta':Number.isFinite(price)?(p.variants.some(v=>v.stock!==0&&v.price>price)?'A partir de ':'')+money(price):'Indisponível'}</div></>)}
+      {link(href,<><div className={'card-image '+(p.styles?'catalog-image':'')}><Pic src={p.images[photo]??p.images[0]} alt={p.name} width={550}/>{p.images[detail]&&p.images[detail]!==p.images[photo]&&<Pic src={p.images[detail]} alt="" cls="alt-photo" width={550}/>}</div><div className="card-meta">{badge}<span>{p.facts?.Referência??(p.sale==='pair'?'Por par':p.sale==='unit'?'Por unidade':'Sob medida')}</span></div><h3>{p.name}</h3><div className="card-price">{p.sale==='quote'?(hasEstimate(p)&&Number.isFinite(price)?'Estimativa: '+money(price):'Sob consulta'):Number.isFinite(price)?(p.variants.some(v=>v.stock!==0&&v.price>price)?'A partir de ':'')+money(price):'Indisponível'}</div></>)}
     </article>
   })}</div>
   const genericWhatsapp=wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')
@@ -118,9 +118,9 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
       if((collection&&p.collection!==collection)||(official&&!p.official)||(style&&!p.styles?.includes(style.id)))return false
       const keywords=[p.name,p.description,...Object.values(p.facts??{}),...p.variants.flatMap(v=>[v.sku,v.color??v.metal,v.finish,String(v.width),v.stones??''])]
       if(q&&!norm(keywords.join(' ')).includes(norm(q)))return false
-      return p.variants.some(v=>(!color||v.color===color)&&(!params.get('largura')||v.width===Number(params.get('largura')))&&(!params.get('acabamento')||v.finish===params.get('acabamento'))&&(!params.get('disponibilidade')||availability(v,p)===params.get('disponibilidade'))&&(!params.get('max')||(p.sale!=='quote'&&v.price<=Math.round(Number(params.get('max'))*100))))
+      return p.variants.some(v=>(!color||v.color===color)&&(!params.get('largura')||v.width===Number(params.get('largura')))&&(!params.get('acabamento')||v.finish===params.get('acabamento'))&&(!params.get('disponibilidade')||availability(v,p)===params.get('disponibilidade'))&&(!params.get('max')||((p.sale!=='quote'||hasEstimate(p))&&v.price<=Math.round(Number(params.get('max'))*100))))
     })
-    if(params.get('ordem')==='preco')matching.sort((a,b)=>(a.sale==='quote'?Infinity:bestPrice(a))-(b.sale==='quote'?Infinity:bestPrice(b)))
+    if(params.get('ordem')==='preco')matching.sort((a,b)=>(a.sale==='quote'&&!hasEstimate(a)?Infinity:bestPrice(a))-(b.sale==='quote'&&!hasEstimate(b)?Infinity:bestPrice(b)))
     if(params.get('ordem')==='nome')matching.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))
     const pages=Math.max(1,Math.ceil(matching.length/24))
     const rawPage=Number(params.get('pagina'))
@@ -266,7 +266,7 @@ function BridgesHighlights({products,link}:{products:Product[],link:Link}) {
       <div className="bridges-selection-grid">{selected.map(({product,title,image})=><article className="bridges-selection-card" key={product.slug}>
         {link('/produto/'+product.slug,<><div className="bridges-selection-photo"><Pic src={image} alt={product.name}/></div>
           <div className="bridges-selection-info">
-            <p>{product.facts?.Referência??product.variants[0]?.sku} <span>Sob consulta</span></p>
+            <p>{product.facts?.Referência??product.variants[0]?.sku} <span>{product.sale==='quote'&&hasEstimate(product)?'Estimativa: '+money(bestPrice(product)):'Sob consulta'}</span></p>
             <h3>{title}</h3>
             <span className="bridges-selection-detail">Ver peça</span>
           </div>
@@ -352,7 +352,7 @@ function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product
   return <section className="wrap section product-page"><p className="crumb">{link('/aliancas','Alianças')} <span>/</span> {p.name}</p><div className="product-layout">
     <div><button type="button" className="gallery-main" aria-label="Ampliar foto" disabled={!p.images[photo]} onClick={()=>zoom.current?.showModal()}><Pic src={p.images[photo]} alt={p.name} priority width={1100}/></button><div className="thumbs">{p.images.map((src,i)=><button key={src} onClick={()=>setPhoto(i)} aria-pressed={photo===i} aria-label={'Ver foto '+(i+1)}><Pic src={src} alt="" width={180}/></button>)}</div></div>
     <div className="product-description"><p className="eyebrow">{p.facts?.Material??p.facts?.Perfil??p.collection}</p><h1>{p.name}</h1><p className="lead">{p.description}</p>{v&&<p className="muted">{availability(v,p)}{v.days>0&&p.sale!=='quote'?' · '+v.days+' dias úteis de produção':''}</p>}
-    <p className="product-price">{p.sale==='quote'?'Sob consulta':v?money(quoteOnly?v.price:total):'Indisponível'} {p.sale!=='quote'&&<small>{quoteOnly?(p.sale==='pair'?'pelo par':'por unidade'):'total para '+count+' '+(count===1?'aliança':'alianças')}</small>}{v?.sku&&<small className="product-sku">Ref. {v.sku}</small>}</p>
+    <p className="product-price">{p.sale==='quote'?(hasEstimate(p)&&v&&v.price>0?'Estimativa: '+money(v.price):'Sob consulta'):v?money(quoteOnly?v.price:total):'Indisponível'} {p.sale!=='quote'&&<small>{quoteOnly?(p.sale==='pair'?'pelo par':'por unidade'):'total para '+count+' '+(count===1?'aliança':'alianças')}</small>}{p.sale==='quote'&&hasEstimate(p)&&<small>Valor de referência para o peso aproximado cadastrado; confirme o orçamento com a loja.</small>}{v?.sku&&<small className="product-sku">Ref. {v.sku}</small>}</p>
     <form onSubmit={buy}>{p.variants.length>1&&(
       p.variants.every(option=>option.color)?<fieldset className="tone-picker"><legend>Cor do ouro</legend><div className="tone-options">{p.variants.map(option=><label key={option.id} className="tone-option"><input type="radio" name="gold-color" checked={variant===option.id} disabled={option.stock===0} onChange={()=>selectVariant(option)}/><span className={'tone-dot '+slugify(option.color??'')}/>{option.color}</label>)}</div></fieldset>:
       <label>Configuração<select value={variant} onChange={e=>{const next=p.variants.find(opt=>opt.id===e.target.value);if(next)selectVariant(next)}}>{p.variants.map(o=><option key={o.id} value={o.id} disabled={o.stock===0}>{[o.color??o.metal,o.width?o.width+' mm':'',o.finish,o.stones,o.stock===0?'Indisponível':''].filter(Boolean).join(' · ')}</option>)}</select></label>

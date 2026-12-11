@@ -1,10 +1,10 @@
 import {defaultSettings,demoSettings,delivery,evaluate,paymentLabels,quoteStages,stages} from './shop'
 import {bridgesCatalog} from './bridges-catalog'
-import type {CartLine,Order,Product,Quote,Settings} from './shop'
+import type {CartLine,Order,Product,Quote,Settings,PricingRule} from './shop'
 
 export type Boot = {products:Product[],settings:Settings,demo:boolean,local:boolean,checkout:boolean}
 export const previewBoot:Boot = {products:bridgesCatalog,settings:demoSettings,demo:true,local:true,checkout:false}
-export type AdminData = {products:Product[],settings:Settings,orders:Order[],quotes:Quote[],role:string}
+export type AdminData = {products:Product[],settings:Settings,orders:Order[],quotes:Quote[],role:string,pricing?:PricingRule}
 type DemoState = Omit<AdminData,'role'> & {requests:Record<string,string>}
 export function stored<T>(key:string, fallback:T):T {
   try {return JSON.parse(localStorage.getItem(key)??'null')??fallback} catch {return fallback}
