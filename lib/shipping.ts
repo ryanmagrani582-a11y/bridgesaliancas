@@ -23,8 +23,8 @@ export async function calculateShipping(cep:string,items:CartLine[],client:strin
  const pack:Package={weight:0,height:0,width:0,length:0}
  for(const line of evaluated){
   const product=products.find(p=>p.slug===line.slug)
-  const dims=packageSchema.safeParse(product?.shippingPackage)
-  if(!dims.success)throw new ApiError('A entrega deste modelo precisa ser consultada com a loja.',409)
+  const dims=packageSchema.safeParse(product?.shippingPackage??shop.shippingDefaultPackage)
+  if(!dims.success)throw new ApiError('As medidas de expedição ainda não foram cadastradas. Fale com a Bridges pelo WhatsApp.',409)
   pack.weight+=dims.data.weight*line.qty
   pack.height+=dims.data.height*line.qty
   pack.width=Math.max(pack.width,dims.data.width)
