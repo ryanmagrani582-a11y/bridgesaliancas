@@ -20,7 +20,7 @@ export const productSchema=z.object({
   variants:z.array(variant).min(1).max(100),facts:z.record(text(80),text(200)).optional(),styles:z.array(identifier).max(20).optional(),official:z.boolean().optional(),sourceUrl:https.optional(),shippingPackage:packageSchema.optional(),pricingWeightGrams:z.number().positive().max(1000).optional()
 }).refine(p=>new Set(p.variants.map(v=>v.id)).size===p.variants.length,{message:'Os identificadores das variantes precisam ser únicos.'})
   .refine(p=>!p.published||p.images.length>0,{message:'Cadastre uma foto para publicar.'})
-  .refine(p=>p.sale==='quote'||p.variants.every(v=>v.price>0),{message:'Informe o preço para todas as variantes compráveis.'})
+  .refine(p=>!p.published||(p.sale!=='quote'&&p.variants.every(v=>v.price>0)),{message:'Informe o preço para todas as variantes compráveis.'})
 export const pricingSchema=z.object({gram_price:z.number().int().min(1).max(5000000),stone_markup:z.number().min(0).max(100).refine(n=>Math.abs(n*100-Math.round(n*100))<0.00001,'Use até duas casas decimais.')})
 export const settingsSchema=z.object({
   zones:z.array(z.object({name:text(100),from:cep,to:cep,price:cash,days}).refine(z=>z.from<=z.to,{message:'A faixa inicial do CEP deve ser menor que a final.'})).max(200),

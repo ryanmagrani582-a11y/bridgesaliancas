@@ -89,7 +89,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
       return <React.Fragment key={style.id}>{link('/aliancas?estilo='+style.id,<><Pic src={sample?.images[0]} alt="" width={420}/><strong>{style.name}</strong></>,'profile-card')}</React.Fragment>
     })}</div></section>}
     {hasCatalog&&<BridgesEditorial link={link}/>}
-    <section className="wrap section split"><div className="atelier-photo"><Pic src={hasCatalog?'/img/editorial/detalhes.webp':boot.demo?'/img/atelier.webp':settings.hero} alt="Detalhe de uma aliança"/></div><div><p className="eyebrow">Atendimento personalizado</p><h2>Crie suas alianças sob medida</h2><p>Escolha o modelo, os aros e os detalhes de cada peça com a ajuda da equipe Bridges.</p>{link('/sob-medida','Solicitar orçamento','btn gold home-gold')}</div></section>
+    <section className="wrap section split"><div className="atelier-photo"><Pic src={hasCatalog?'/img/editorial/detalhes.webp':boot.demo?'/img/atelier.webp':settings.hero} alt="Detalhe de uma aliança"/></div><div><p className="eyebrow">Atendimento personalizado</p><h2>Crie suas alianças sob medida</h2><p>Escolha o modelo, os aros e os detalhes de cada peça com a ajuda da equipe Bridges.</p>{link('/aliancas','Escolher minhas alianças','btn gold home-gold')}</div></section>
     <section className="bridges-care" aria-label="Guia de aros e garantia">
       <div className="wrap bridges-care-grid">
         <article className="bridges-care-card">
@@ -136,7 +136,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
     }
     const widths=[...new Set(products.flatMap(p=>p.variants.map(v=>v.width)).filter(Boolean))].sort((a,b)=>a-b).map(String)
     const finishes=[...new Set(products.flatMap(p=>p.variants.map(v=>v.finish)).filter(Boolean))].sort()
-    const options:[string,string,string[]][]=[['cor','Cor do ouro',goldColors],['largura','Largura (mm)',widths],['acabamento','Acabamento',finishes],['disponibilidade','Disponibilidade',['Pronta entrega','Sob encomenda','Sob consulta','Indisponível']]]
+    const options:[string,string,string[]][]=[['cor','Cor do ouro',goldColors],['largura','Largura (mm)',widths],['acabamento','Acabamento',finishes],['disponibilidade','Disponibilidade',['Pronta entrega','Sob encomenda','Indisponível']]]
     content=<section className="wrap section catalog"><div className="page-heading"><p className="eyebrow">Coleção Bridges</p><h1>{style?.name||collection||(official?'Catálogo oficial':'Alianças e anéis')}</h1></div>
       <nav className="collection-tabs" aria-label="Coleções">{link('/aliancas','Todos os modelos',(!official||!hasMixedSources)&&!style?'active':'')}{hasMixedSources&&link('/aliancas?origem=oficial','Catálogo oficial',official&&!style?'active':'')}{curated.map(item=><React.Fragment key={item.id}>{link(styleUrl(item.id),item.name,style?.id===item.id?'active':'')}</React.Fragment>)}</nav>
       <details className="filters" open={!!q||!!color||options.some(([id])=>!!params.get(id))||!!params.get('max')||!!params.get('ordem')}><summary>Buscar, filtrar e ordenar</summary><form key={path} onSubmit={apply}>
@@ -144,13 +144,13 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
       {official&&<input type="hidden" name="origem" value="oficial"/>}
       <label>Busca<input name="q" defaultValue={q} placeholder="Nome, referência ou detalhe"/></label>
       {options.filter(([, ,values])=>values.length).map(([id,label,values])=><label key={id}>{label}<select name={id} defaultValue={params.get(id)??''}><option value="">Todas</option>{values.map(v=><option key={v}>{v}</option>)}</select></label>)}
-      {hasPricedProducts&&!official&&<label>Até R$<input type="number" min="0" name="max" defaultValue={params.get('max')??''}/></label>}<label>Ordenar<select name="ordem" defaultValue={params.get('ordem')??''}><option value="">Destaques</option>{hasPricedProducts&&!official&&<option value="preco">Menor preço</option>}<option value="nome">Nome</option></select></label><div className="actions"><button className="btn">Aplicar</button>{link(style?styleUrl(style.id):pathname+baseQuery,'Limpar','text-link')}</div>
+      {hasPricedProducts&&<label>Até R$<input type="number" min="0" name="max" defaultValue={params.get('max')??''}/></label>}<label>Ordenar<select name="ordem" defaultValue={params.get('ordem')??''}><option value="">Destaques</option>{hasPricedProducts&&<option value="preco">Menor preço</option>}<option value="nome">Nome</option></select></label><div className="actions"><button className="btn">Aplicar</button>{link(style?styleUrl(style.id):pathname+baseQuery,'Limpar','text-link')}</div>
       </form></details><p className="muted catalog-count">{matching.length} {matching.length===1?'modelo':'modelos'}</p>{matching.length?cards(matching.slice((page-1)*24,page*24),color):<p>Nenhum modelo encontrado.</p>}
       {pages>1&&<nav className="pagination" aria-label="Páginas do catálogo">{page>1&&link(pageUrl(page-1),'Anterior','btn light')}<span>Página {page} de {pages}</span>{page<pages&&link(pageUrl(page+1),'Próxima','btn light')}</nav>}
     </section>
   } else if(product) content=<><Configure key={product.slug+'-'+(params.get('cor')??'')} product={product} initialColor={params.get('cor')} settings={settings} link={link} go={go} add={add} canBuy={boot.checkout}/><section className="wrap section"><h2>Veja também</h2>{cards(products.filter(p=>p.slug!==product.slug&&p.variants.some(v=>v.stock!==0)).slice(0,3))}</section></>
   else if(pathname==='/guia-de-aros') content=<section className="wrap section narrow"><h1>Guia de Aros</h1><AroGuide settings={settings} demo={boot.demo}/></section>
-  else if(pathname==='/sob-medida') content=<QuoteForm key={path} boot={boot} settings={settings} params={params}/>
+  else if(pathname==='/sob-medida') content=<section className="wrap section narrow"><h1>Escolha suas alianças</h1><p>Selecione o modelo e personalize cada peça diretamente no catálogo.</p>{link('/aliancas','Ver catálogo','btn')}</section>
   else if(pathname==='/sacola') content=<Bag products={products} cart={cart} setCart={setCart} link={link} canBuy={boot.checkout}/>
   else if(pathname==='/checkout') content=<Checkout boot={boot} settings={settings} products={products} cart={cart} done={(token,paymentUrl)=>{setCart([]);try{localStorage.setItem('bridges-cart-'+(boot.local?'preview':'shop'),'[]')}catch{}go('/acompanhar?token='+encodeURIComponent(token));if(paymentUrl)window.location.assign(paymentUrl)}}/>
   else if(pathname==='/acompanhar') content=<Track key={path} boot={boot} token={params.get('token')??''} go={go} refresh={refresh} retry={items=>{setCart(items.map(item=>({key:crypto.randomUUID(),slug:item.slug,variant:item.variant,sizes:item.sizes,inscriptions:item.inscriptions,qty:item.qty})));go('/sacola')}}/>
@@ -165,7 +165,7 @@ type Link = (url:string,children:ReactNode,cls?:string)=>ReactNode
 const heroOffers = [
   {
     id:'sob-medida',title:'Feitas sob medida.',emphasis:'Para vocês.',label:'Personalização',
-    copy:'Converse com a Bridges para escolher o aro e os detalhes de cada aliança.',cta:'Ver opções sob medida',href:'/sob-medida',
+    copy:'Converse com a Bridges para escolher o aro e os detalhes de cada aliança.',cta:'Escolher alianças',href:'/aliancas',
     image:'/img/campanha/joia-sob-medida.webp',mobile:'/img/campanha/joia-sob-medida-mobile.webp'
   },
   {
@@ -266,7 +266,7 @@ function BridgesHighlights({products,link}:{products:Product[],link:Link}) {
       <div className="bridges-selection-grid">{selected.map(({product,title,image})=><article className="bridges-selection-card" key={product.slug}>
         {link('/produto/'+product.slug,<><div className="bridges-selection-photo"><Pic src={image} alt={product.name}/></div>
           <div className="bridges-selection-info">
-            <p>{product.facts?.Referência??product.variants[0]?.sku} <span>{product.sale==='quote'&&hasEstimate(product)?'Estimativa: '+money(bestPrice(product)):'Sob consulta'}</span></p>
+            <p>{product.facts?.Referência??product.variants[0]?.sku} <span>{product.sale!=='quote'&&Number.isFinite(bestPrice(product))?money(bestPrice(product)):'Indisponível'}</span></p>
             <h3>{title}</h3>
             <span className="bridges-selection-detail">Ver peça</span>
           </div>
@@ -302,12 +302,12 @@ const policyNames:Record<string,string>={privacidade:'Privacidade',compra:'Compr
 function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,searchText,setSearchText,submitSearch,quantity}:{children:ReactNode,settings:Settings,boot:Boot,link:Link,menu:boolean,setMenu:(b:boolean)=>void,search:boolean,setSearch:(b:boolean)=>void,searchText:string,setSearchText:(s:string)=>void,submitSearch:(e:FormEvent)=>void,quantity:number}) {
   return <><a className="skip" href="#conteudo" onClick={e=>{e.preventDefault();document.getElementById('conteudo')?.focus()}}>Ir ao conteúdo</a><div className="top-strip">{boot.demo?'PRÉVIA DEMONSTRATIVA · SEM COBRANÇAS REAIS':'ALIANÇAS PERSONALIZADAS EM CURITIBA E REGIÃO'}</div><header className="site-header">
     <div className="wrap nav"><button className="icon mobile-menu" aria-label="Menu" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Icon name="menu"/></button>{link('/',<Brand/>,'brand')}
-    <nav className={menu?'open':''} aria-label="Navegação principal">{link('/aliancas','Alianças')}{link('/sob-medida','Sob Medida')}{link('/guia-de-aros','Guia de Aros')}{link('/sobre','Sobre a Bridges')}</nav>
+    <nav className={menu?'open':''} aria-label="Navegação principal">{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/sobre','Sobre a Bridges')}</nav>
     <div className="nav-tools"><a className="icon account" href={settings.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram da Bridges" title="Instagram da Bridges"><Icon name="instagram"/></a><button className="icon" aria-label="Buscar" aria-expanded={search} onClick={()=>setSearch(!search)}><Icon name="search"/></button>{link('/acompanhar',<span aria-label="Acompanhar pedido"><Icon name="user"/></span>,'icon account')}{boot.checkout&&link('/sacola',<span aria-label={'Sacola, '+quantity+' itens'}><Icon name="bag"/>{quantity>0&&<b className="counter">{quantity}</b>}</span>,'icon')}</div></div>
     {search&&<form className="wrap searchbar" onSubmit={submitSearch}><label>Buscar alianças<input autoFocus value={searchText} onChange={e=>setSearchText(e.target.value)} placeholder="Nome, SKU ou detalhe"/></label><button className="btn">Buscar</button></form>}
   </header>
   <main id="conteudo" tabIndex={-1}>{children}</main>
-  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/sob-medida','Sob medida')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div></footer>
+  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div></footer>
   <a className="whatsapp" href={wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')} aria-label="Falar com a Bridges no WhatsApp"><Icon name="chat"/></a></>
 }
 function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
@@ -366,7 +366,7 @@ function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product
     </div>}
     {p.facts&&Object.keys(p.facts).length>0?<dl className="product-spec">{Object.entries(p.facts).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>:spec&&<p className="spec">{spec}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
-    {p.sale==='quote'||!canBuy?<button type="button" className="btn full" disabled={texts.some(t=>!engravingPattern.test(t))} onClick={()=>go('/sob-medida?'+quoteQuery)}>Solicitar orçamento para {count} {count===1?'aliança':'alianças'}</button>:<div className="buy-bar"><button className="btn full" disabled={!v||v.stock===0||texts.some(t=>!engravingPattern.test(t))}>Adicionar {count} {count===1?'aliança':'alianças'} à sacola</button></div>}</form>
+    {p.sale==='quote'||!canBuy?<button type="button" className="btn full" disabled>Compra indisponível no momento</button>:<div className="buy-bar"><button className="btn full" disabled={!v||v.stock===0||texts.some(t=>!engravingPattern.test(t))}>Adicionar {count} {count===1?'aliança':'alianças'} à sacola</button></div>}</form>
     <a className="text-link product-chat" href={wa(settings,['Olá! Gostaria de saber mais sobre '+p.name+'.',v?.sku?'Referência: '+v.sku:'',contact,spec,'Quantidade: '+count+' '+(count===1?'aliança':'alianças'),...sizes.map((size,i)=>'Aliança '+(i+1)+' · Aro: '+(size||'a definir')+(texts[i]?.trim()?' · Gravação: '+texts[i].trim():''))].filter(Boolean).join('\n'))}>Consultar pelo WhatsApp</a>
     </div></div><dialog ref={zoom} className="zoom" aria-label="Foto ampliada"><button className="btn" onClick={()=>zoom.current?.close()}>Fechar foto</button><Pic src={p.images[photo]} alt={p.name}/></dialog></section>
 }
