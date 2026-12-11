@@ -28,7 +28,7 @@ export const settingsSchema=z.object({
   hero:z.union([z.literal(''),media]),heroTitle:text(180).min(1),heroMobile:z.union([z.literal(''),media]).optional(),
   policies:z.partialRecord(z.enum(['privacidade','compra','entrega','trocas','garantia']),text(18000)),
   faq:z.array(z.tuple([text(200),text(2200)])).max(50),aroGuide:z.array(z.object({size:ring,diameter:z.number().min(1).max(80)})).max(80),
-  business:text(200),hours:text(160),shippingDefaultPackage:packageSchema.optional(),shippingAuthorization:text(160).optional().refine(v=>!v||v.length>=5,'Informe uma referência de autorização válida.')
+  business:text(200),hours:text(160),shippingDefaultPackage:packageSchema.optional(),installments10Confirmed:z.boolean().optional(),shippingAuthorization:text(160).optional().refine(v=>!v||v.length>=5,'Informe uma referência de autorização válida.')
 })
 export const cartSchema=z.array(z.object({key:z.uuid(),slug:identifier,variant:identifier,sizes:z.array(ring).min(1).max(2),inscriptions:z.array(text(24).regex(engravingPattern)).min(1).max(2),qty:z.number().int().min(1).max(10)})).min(1).max(20)
 export const shippingRequestSchema=z.object({cep:text(9).transform(digits).pipe(cep),items:cartSchema})

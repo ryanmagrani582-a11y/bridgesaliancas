@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import {ApiError,db,infinitepayMode,rpc} from './server'
+import {ApiError,db,infinitepayMode,rpc,settings} from './server'
 import type {Order} from './shop'
 
 type StoredOrder=Order&{expires_at:string}
@@ -35,11 +35,12 @@ export async function createPayment(order:StoredOrder):Promise<StoredOrder>{
   if(items.reduce((sum,i)=>sum+i.price*i.quantity,0)!==order.total)throw new ApiError('Total do pedido divergente.',409)
   const redirect=new URL('/acompanhar',site());redirect.searchParams.set('token',order.token)
   const a=order.address
+  const paymentSettings=await settings()
   const result=await request('links',{items,order_nsu:order.id,redirect_url:redirect.toString(),
     webhook_url:site()+'/api/webhook/infinitepay',
     ...(order.customer?{customer:{name:order.customer.name,email:order.customer.email,...(order.customer.phone?{phone_number:'+55'+order.customer.phone}:{})}}:{}),
     ...(a?.method==='entrega'?{address:{cep:a.cep,street:a.street,number:a.number,neighborhood:a.district,city:a.city,state:a.state,complement:a.complement}}:{}),
-    ...(apiKey()?{options:{single_payment:true,valid_until:new Date(order.expires_at).toISOString()}}:{})
+    ...(apiKey()?{options:{single_payment:true,valid_until:new Date(order.expires_at).toISOString(),...(paymentSettings.installments10Confirmed?{assured_installments:10}: {})}}:{})
   })
   const url=validLink(result.url)
   const [saved]=await db<StoredOrder[]>('bridges_orders?id=eq.'+order.id+'&payment_url=is.null&payment=eq.pending',{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({payment_url:url})})

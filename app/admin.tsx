@@ -134,7 +134,7 @@ function SettingsForm({settings,busy,save}:{settings:Settings,busy:boolean,save:
   const [error,setError]=useState('')
   const [note,setNote]=useState('')
   const [active,setActive]=useState('geral')
-  const sections=[['geral','Dados da loja'],['entrega','Entrega e retirada'],['faq','Perguntas frequentes'],['aros','Tabela de medidas'],['politicas','Políticas da loja']]
+  const sections=[['geral','Dados da loja'],['pagamento','Pagamento'],['entrega','Entrega e retirada'],['faq','Perguntas frequentes'],['aros','Tabela de medidas'],['politicas','Políticas da loja']]
   function update<K extends keyof Settings>(key:K,next:Settings[K]){setValue(v=>({...v,[key]:next}));setNote('')}
   function remove<K extends 'zones'|'faq'|'aroGuide'>(key:K,index:number){
     setValue(v=>({...v,[key]:v[key].filter((_,i)=>i!==index)}));setNote('')
@@ -158,6 +158,7 @@ function SettingsForm({settings,busy,save}:{settings:Settings,busy:boolean,save:
     {active==='geral'&&<section className="panel"><div className="admin-section-title"><h2>Dados e identidade da loja</h2><p>Atualize as informações de contato e as imagens da vitrine.</p></div><div className="form-grid">
       {([['business','Dados empresariais'],['hours','Horário de atendimento'],['whatsapp','WhatsApp com 55 e DDD'],['email','E-mail'],['instagram','Instagram'],['heroTitle','Título da abertura'],['hero','Imagem principal (URL)'],['heroMobile','Imagem mobile (URL)']] as const).map(([k,label])=><label key={k}>{label}<input value={value[k]??''} onChange={e=>update(k,e.target.value)}/></label>)}
     </div></section>}
+    {active==='pagamento'&&<section className="panel"><div className="admin-section-title"><h2>Parcelamento da vitrine</h2><p>Ofereça o parcelamento em destaque e o preço total logo abaixo.</p></div><label className="check"><input type="checkbox" checked={value.installments10Confirmed===true} onChange={e=>update('installments10Confirmed',e.target.checked)}/>Confirmo que a InfinitePay está configurada para a loja absorver as taxas até 10 parcelas no cartão.</label><p className="muted">Ative apenas após configurar o parcelamento sem juros na conta $bridges01. Sem confirmação, a loja informa que o parcelamento deve ser consultado no checkout. Com API Key configurada, cada novo link também solicita 10 parcelas sem juros.</p><div className="admin-pricing-example"><strong>Prévia de um produto de R$ 4.900,00</strong><span style={{fontSize:24,fontWeight:700}}>10x de R$ 490,00 sem juros</span><span>R$ 4.900,00 total</span></div><p><a href="https://app.infinitepay.io/" target="_blank" rel="noreferrer" className="text-link">Abrir conta InfinitePay ↗</a></p></section>}
     {active==='entrega'&&<>
       <section className="panel"><div className="admin-section-title"><h2>Melhor Envio e retirada</h2><p>Configure as regras de entrega e as opções de recebimento.</p></div><div className="form-grid">
       <label className="span-all">Autorização de transporte de joias — Total Express<input value={value.shippingAuthorization??''} maxLength={160} placeholder="Protocolo/contrato de autorização e cobertura" onChange={e=>update('shippingAuthorization',e.target.value)}/><small>Preencha somente após confirmar por escrito o aceite das joias e o seguro integral. Vazio bloqueia a cotação online.</small></label>
