@@ -56,7 +56,8 @@ export const catalog=async (all=false)=>{
 export async function loadBoot():Promise<Boot> {
   if(previewMode())return previewBoot
   const [products,data]=await Promise.all([catalog(),settings()])
-  return {demo:sandboxMode(),local:false,checkout:sandboxMode()||infinitepayMode(),products,settings:data}
+  const {shippingAuthorization,...publicSettings}=data
+  return {demo:sandboxMode(),local:false,checkout:sandboxMode()||infinitepayMode(),products,settings:publicSettings}
 }
 export async function orderByToken(token:string) {
   const [order]=await db<(Order&{expires_at:string})[]>('bridges_orders?select=*&token=eq.'+encodeURIComponent(token))
@@ -72,7 +73,7 @@ export async function adminState(role:string){
   const manage=role==='administrador',service=manage||role==='atendimento'
   const [products,data,orders,quotes,audit]=await Promise.all([
     role!=='atendimento'?catalog(true):Promise.resolve([]),manage?settings():Promise.resolve(defaultSettings),
-    service?db<Order[]>('bridges_orders?select=id,code,created_at,status,payment,total,shipping,production,transit,items,customer,address,payment_url,payment_review,infinitepay_transaction&order=created_at.desc&limit=250'):Promise.resolve([]),
+    service?db<Order[]>('bridges_orders?select=id,code,created_at,status,payment,total,shipping,production,transit,items,customer,address,payment_url,payment_review,infinitepay_transaction,shipping_details&order=created_at.desc&limit=250'):Promise.resolve([]),
     service?db<Quote[]>('bridges_quotes?select=*&order=created_at.desc&limit=250'):Promise.resolve([]),
     manage?db('bridges_audit?select=id,actor,action,subject,created_at&order=id.desc&limit=200'):Promise.resolve([])
   ])

@@ -13,10 +13,11 @@ const variant=z.object({
   finish:text(80),color:text(60).optional(),photo:z.number().int().min(0).max(15).optional(),stones:text(80).optional(),price:cash,engraving:cash.optional(),
   aros:z.array(ring).min(1).max(80),days,stock:z.number().int().min(0).max(100000).nullable()
 })
+export const packageSchema=z.object({weight:z.number().positive().max(30),height:z.number().positive().max(100),width:z.number().positive().max(100),length:z.number().positive().max(100)})
 export const productSchema=z.object({
   slug:identifier,name:text(100).min(1),collection:z.enum([...metals,'Material sob consulta']),description:text(3000).min(1),
   images:z.array(media).max(16),sale:z.enum(['pair','unit','quote']),featured:z.boolean(),published:z.boolean(),
-  variants:z.array(variant).min(1).max(100),facts:z.record(text(80),text(200)).optional(),styles:z.array(identifier).max(20).optional(),official:z.boolean().optional(),sourceUrl:https.optional()
+  variants:z.array(variant).min(1).max(100),facts:z.record(text(80),text(200)).optional(),styles:z.array(identifier).max(20).optional(),official:z.boolean().optional(),sourceUrl:https.optional(),shippingPackage:packageSchema.optional()
 }).refine(p=>new Set(p.variants.map(v=>v.id)).size===p.variants.length,{message:'Os identificadores das variantes precisam ser únicos.'})
   .refine(p=>!p.published||p.images.length>0,{message:'Cadastre uma foto para publicar.'})
   .refine(p=>p.sale==='quote'||p.variants.every(v=>v.price>0),{message:'Informe o preço para todas as variantes compráveis.'})
@@ -26,13 +27,15 @@ export const settingsSchema=z.object({
   hero:z.union([z.literal(''),media]),heroTitle:text(180).min(1),heroMobile:z.union([z.literal(''),media]).optional(),
   policies:z.partialRecord(z.enum(['privacidade','compra','entrega','trocas','garantia']),text(18000)),
   faq:z.array(z.tuple([text(200),text(2200)])).max(50),aroGuide:z.array(z.object({size:ring,diameter:z.number().min(1).max(80)})).max(80),
-  business:text(200),hours:text(160)
+  business:text(200),hours:text(160),shippingAuthorization:text(160).optional().refine(v=>!v||v.length>=5,'Informe uma referência de autorização válida.')
 })
+export const cartSchema=z.array(z.object({key:z.uuid(),slug:identifier,variant:identifier,sizes:z.array(ring).min(1).max(2),inscriptions:z.array(text(24).regex(engravingPattern)).min(1).max(2),qty:z.number().int().min(1).max(10)})).min(1).max(20)
+export const shippingRequestSchema=z.object({cep:text(9).transform(digits).pipe(cep),items:cartSchema})
 export const checkoutSchema=z.object({
-  request:z.uuid(),customer:z.object({name:text(120).min(2),email:z.email().max(160)}),
+  request:z.uuid(),customer:z.object({name:text(120).min(2),email:z.email().max(160),cpf:text(14).transform(digits).optional(),phone:text(20).transform(digits).optional()}),shippingQuote:z.uuid().optional(),shippingService:z.number().int().positive().optional(),
   address:z.object({method:z.enum(['entrega','retirada']),cep:text(9).transform(digits),street:text(120),number:text(20),district:text(80),city:text(80),state:text(2),complement:text(100)})
     .refine(a=>a.method==='retirada'||(a.cep.length===8&&a.street&&a.number&&a.district&&a.city&&/^[a-z]{2}$/i.test(a.state)),{message:'Confira o endereço de entrega.'}),
-  items:z.array(z.object({key:z.uuid(),slug:identifier,variant:identifier,sizes:z.array(ring).min(1).max(2),inscriptions:z.array(text(24).regex(engravingPattern)).min(1).max(2),qty:z.number().int().min(1).max(10)})).min(1).max(20)
+  items:cartSchema
 })
 export const quoteSchema=z.object({
   nome:text(100).min(2),whatsapp:text(22).transform(digits).refine(s=>s.length>=10&&s.length<=13),cidade:text(100).min(2),

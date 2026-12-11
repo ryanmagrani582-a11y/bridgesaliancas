@@ -2,7 +2,7 @@
 import React,{useEffect,useRef,useState} from 'react'
 import type {FormEvent,ReactNode} from 'react'
 import {availability,bestPrice,delivery,digits,engravingPattern,evaluate,metals,money,norm,paymentLabels,slugify,wa} from '../lib/shop'
-import type {CartLine,Order,Product,Settings} from '../lib/shop'
+import type {CartLine,Order,Product,Settings,ShippingRate} from '../lib/shop'
 import {call,localData,stored} from '../lib/client'
 import type {Boot} from '../lib/client'
 import {Admin} from './admin'
@@ -405,13 +405,31 @@ function Bag({products,cart,setCart,link,canBuy}:{products:Product[],cart:CartLi
 }
 function Checkout({boot,settings,products,cart,done}:{boot:Boot,settings:Settings,products:Product[],cart:CartLine[],done:(token:string,paymentUrl?:string)=>void}) {
   const [step,setStep]=useState(1)
-  const [customer,setCustomer]=useState({name:'',email:''})
+  const [customer,setCustomer]=useState({name:'',email:'',cpf:'',phone:''})
   const [address,setAddress]=useState({method:'entrega',cep:'',street:'',number:'',district:'',city:'',state:'',complement:''})
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [request,setRequest]=useState('')
   const [cepError,setCepError]=useState('')
-  const zone=delivery(settings,address.cep,address.method==='retirada')
+  const [freight,setFreight]=useState<{quote_id:string,expires_at:string,rates:ShippingRate[]}>()
+  const [service,setService]=useState(0)
+  const [freightError,setFreightError]=useState('')
+  const [quoting,setQuoting]=useState(false)
+  const [recalculate,setRecalculate]=useState(0)
+  const live=!boot.demo&&!boot.local
+  const cep=digits(address.cep)
+  const cartKey=JSON.stringify(cart)
+  useEffect(()=>{
+    setFreight(undefined);setService(0);setFreightError('');setQuoting(false)
+    if(!live||address.method!=='entrega'||cep.length!==8||step!==2)return
+    let active=true
+    setQuoting(true)
+    const timer=window.setTimeout(()=>{
+      call<{quote_id:string,expires_at:string,rates:ShippingRate[]}>(boot,'shipping/quote',{cep,items:cart}).then(q=>{if(!active)return;setFreight(q);if(q.rates.length===1)setService(q.rates[0].id);if(!q.rates.length)setFreightError('Não há serviço com seguro integral disponível para este CEP.')}).catch(e=>{if(active)setFreightError(e.message)}).finally(()=>{if(active)setQuoting(false)})
+    },500)
+    return ()=>{active=false;window.clearTimeout(timer)}
+  },[live,address.method,cep,cartKey,recalculate,step===1])
+  const zone=live&&address.method==='entrega'?freight?.rates.find(r=>r.id===service):delivery(settings,address.cep,address.method==='retirada')
   const production=Math.max(0,...cart.map(line=>products.find(p=>p.slug===line.slug)?.variants.find(v=>v.id===line.variant)?.days??0))
   let total=0, valid=true
   try {total=evaluate(products,cart).reduce((sum,x)=>sum+x.subtotal,0)}catch{valid=false}
@@ -432,16 +450,17 @@ function Checkout({boot,settings,products,cart,done}:{boot:Boot,settings:Setting
     if(busy||!zone||!valid||!boot.checkout)return
     setBusy(true)
     const id=request||crypto.randomUUID();setRequest(id)
-    try {const order=await call<Order>(boot,'checkout',{request:id,customer,address,items:cart});if(!order.token) throw new Error('Não foi possível gerar o link do pedido.');done(order.token,order.payment_url)}
+    try {const order=await call<Order>(boot,'checkout',{request:id,customer,address,items:cart,...(live&&address.method==='entrega'?{shippingQuote:freight?.quote_id,shippingService:service}:{})});if(!order.token) throw new Error('Não foi possível gerar o link do pedido.');done(order.token,order.payment_url)}
     catch(err){setError((err as Error).message)}finally{setBusy(false)}
   }
   return <section className="wrap section"><h1>Checkout</h1>{!valid||!boot.checkout?<p>Retorne à sacola para revisar os itens e a disponibilidade.</p>:<><div className="checkout-layout"><form className="panel form-grid" onSubmit={submit}><p className="eyebrow span-all">Etapa {step} de 3</p><h2 className="span-all">{['Identificação','Entrega','Pagamento'][step-1]}</h2>
-    {step===1&&<><label className="span-all">Nome completo<input required value={customer.name} maxLength={120} autoComplete="name" onChange={e=>setCustomer({...customer,name:e.target.value})}/></label><label className="span-all">E-mail<input required type="email" value={customer.email} maxLength={160} autoComplete="email" onChange={e=>setCustomer({...customer,email:e.target.value})}/></label>{boot.demo&&<p className="span-all muted">Use dados fictícios. A compra é simulada.</p>}</>}
+    {step===1&&<><label className="span-all">Nome completo<input required value={customer.name} maxLength={120} autoComplete="name" onChange={e=>setCustomer({...customer,name:e.target.value})}/></label><label className="span-all">E-mail<input required type="email" value={customer.email} maxLength={160} autoComplete="email" onChange={e=>setCustomer({...customer,email:e.target.value})}/></label>{live&&<><label>CPF<input required value={customer.cpf} maxLength={14} pattern="[0-9.\\-]{11,14}" inputMode="numeric" onChange={e=>setCustomer({...customer,cpf:e.target.value})}/></label><label>Telefone com DDD<input required value={customer.phone} maxLength={18} inputMode="tel" autoComplete="tel-national" onChange={e=>setCustomer({...customer,phone:e.target.value})}/></label></>}{boot.demo&&<p className="span-all muted">Use dados fictícios. A compra é simulada.</p>}</>}
     {step===2&&<>{settings.pickup&&<label className="span-all">Recebimento<select value={address.method} onChange={e=>setField('method',e.target.value)}><option value="entrega">Entrega</option><option value="retirada">Retirada</option></select></label>}{address.method==='retirada'?<p className="span-all">{settings.pickupInfo}</p>:<><label>CEP<input required value={address.cep} pattern="[0-9]{5}-?[0-9]{3}" placeholder={boot.demo?'80000-000':'00000-000'} maxLength={9} inputMode="numeric" autoComplete="postal-code" onBlur={()=>lookup(address.cep)} onChange={e=>setField('cep',e.target.value)}/></label>{boot.demo&&<button type="button" className="text-link" onClick={()=>setAddress({method:'entrega',cep:'80000-000',street:'Rua de Demonstração',number:'10',district:'Centro',city:'Curitiba',state:'PR',complement:''})}>Usar endereço de teste</button>}{cepError&&<p className="span-all muted">{cepError}</p>}
     {([['street','Rua',120],['number','Número',20],['district','Bairro',80],['city','Cidade',80],['state','UF',2],['complement','Complemento',100]] as [keyof typeof address,string,number][]).map(([name,label,max])=><label key={name}>{label}<input value={address[name]} maxLength={max} required={name!=='complement'} onChange={e=>setField(name,e.target.value)}/></label>)}
-    {digits(address.cep).length===8&&!zone&&<p className="span-all">Consulte a disponibilidade para este CEP pelo <a className="text-link" href={wa(settings,'Olá! Gostaria de consultar a disponibilidade de entrega para minha região.')}>WhatsApp</a>. Sua sacola ficará salva.</p>}</>}</>}
+    {live&&cep.length===8&&<div className="span-all"><h3>Frete e entrega</h3>{quoting&&<p role="status">Consultando frete com seguro…</p>}{freightError&&<p role="alert" className="error">{freightError}</p>}{freight?.rates.map(r=><label className="check" key={r.id}><input type="radio" name="shipping" checked={service===r.id} onChange={()=>{setService(r.id);setRequest('')}}/>{r.company} · {r.name} · {money(r.price)} · {r.days} dias úteis de transporte</label>)}<button type="button" className="text-link" disabled={quoting} onClick={()=>{setRequest('');setRecalculate(n=>n+1)}}>Recalcular frete</button></div>}
+    {digits(address.cep).length===8&&!zone&&!quoting&&<p className="span-all">Consulte a disponibilidade para este CEP pelo <a className="text-link" href={wa(settings,'Olá! Gostaria de consultar a disponibilidade de entrega para minha região.')}>WhatsApp</a>. Sua sacola ficará salva.</p>}</>}</>}
     {step===3&&<><p className="span-all">{boot.demo?'Na próxima tela você poderá simular aprovação, recusa ou expiração.':'Você será direcionado ao ambiente seguro da InfinitePay para pagar por cartão ou Pix, conforme as opções da loja.'}</p><p className="span-all">{address.method==='retirada'?'Retirada na loja':address.street+', '+address.number+' · '+address.city+' / '+address.state}</p>{settings.policies.compra&&<label className="check span-all"><input type="checkbox" required/>Li as condições de compra. <a target="_blank" rel="noreferrer" href="/politicas/compra">Ver condições</a></label>}</>}
-    {error&&<p className="error span-all" role="alert">{error}</p>}<div className="span-all actions">{step>1&&<button type="button" className="btn light" disabled={busy} onClick={()=>{setStep(step-1);setRequest('')}}>Voltar</button>}<button className="btn" disabled={busy||(step>1&&!zone)}>{busy?'Processando…':step===3?(boot.demo?'Criar pedido':'Ir para pagamento'):'Continuar'}</button></div></form>
+    {error&&<p className="error span-all" role="alert">{error}</p>}<div className="span-all actions">{step>1&&<button type="button" className="btn light" disabled={busy} onClick={()=>{setStep(step-1);setRequest('');if(step===3)setRecalculate(n=>n+1)}}>Voltar</button>}<button className="btn" disabled={busy||(step>1&&!zone)}>{busy?'Processando…':step===3?(boot.demo?'Criar pedido':'Ir para pagamento'):'Continuar'}</button></div></form>
     <aside className="panel summary"><h3>Seu pedido</h3>{cart.map(l=><p key={l.key}>{l.qty} × {products.find(p=>p.slug===l.slug)?.name}<br/><small>{l.sizes.map((size,i)=>'Aro '+size+(l.inscriptions[i]?' · '+l.inscriptions[i]:'')).join(' / ')}</small></p>)}<p className="total">Subtotal <strong>{money(total)}</strong></p>{zone&&<><p>Entrega {money(zone.price)}</p><p>Produção {production} dia(s) útil(eis)<br/>Transporte {zone.days} dia(s) útil(eis)<br/><strong>Estimativa total {production+zone.days} dia(s) útil(eis)</strong></p><p className="total">Total <strong>{money(total+zone.price)}</strong></p></>}</aside>
     </div></>}</section>
 }
@@ -478,7 +497,7 @@ function Track({boot,token,go,refresh,retry}:{boot:Boot,token:string,go:(path:st
   return <section className="wrap section narrow"><h1>Acompanhar pedido</h1>{error&&<p className="error" role="alert">{error}</p>}
   {!token&&<form className="panel form-grid" onSubmit={e=>{e.preventDefault();go('/acompanhar?token='+encodeURIComponent(code.trim()))}}><label className="span-all">Código de acesso<input required value={code} onChange={e=>setCode(e.target.value)}/></label><button className="btn">Consultar</button></form>}
   {token&&!order&&!error&&<p role="status">Consultando pedido…</p>}
-  {order&&<div className="panel"><p className="eyebrow">Pedido {order.code}</p><h2>{order.status}</h2><p>Pagamento <strong>{paymentLabels[order.payment]??order.payment}</strong></p>{order.payment_review&&<p className="error" role="status">Pagamento recebido para conferência. Aguarde contato da loja antes de realizar outro pagamento.</p>}{!order.payment_review&&order.payment==='pending'&&<p>{boot.demo?'Pagamento demonstrativo aguardando a simulação.':'Se você pagou por Pix, aguarde a confirmação do provedor.'}</p>}{order.payment==='rejected'&&<p>O pagamento foi recusado. {order.payment_url?'Use o link para tentar novamente.':'Você pode reabrir os itens na sacola.'}</p>}{order.payment==='expired'&&<p>O pagamento expirou. Você pode reabrir os itens na sacola.</p>}
+  {order&&<div className="panel"><p className="eyebrow">Pedido {order.code}</p><h2>{order.status}</h2><p>Pagamento <strong>{paymentLabels[order.payment]??order.payment}</strong></p>{order.tracking&&<p>Rastreamento: <strong>{order.tracking}</strong></p>}{order.provider_status&&<p>Status do transporte: {order.provider_status}</p>}{order.payment_review&&<p className="error" role="status">Pagamento recebido para conferência. Aguarde contato da loja antes de realizar outro pagamento.</p>}{!order.payment_review&&order.payment==='pending'&&<p>{boot.demo?'Pagamento demonstrativo aguardando a simulação.':'Se você pagou por Pix, aguarde a confirmação do provedor.'}</p>}{order.payment==='rejected'&&<p>O pagamento foi recusado. {order.payment_url?'Use o link para tentar novamente.':'Você pode reabrir os itens na sacola.'}</p>}{order.payment==='expired'&&<p>O pagamento expirou. Você pode reabrir os itens na sacola.</p>}
   <div>{order.items.map(item=><div className="order-line" key={item.key}><strong>{item.qty} × {item.name}</strong>{item.sizes.map((s,i)=><p key={i}>Peça {i+1} · Aro {s}{item.inscriptions[i]?' · '+item.inscriptions[i]:''}</p>)}</div>)}</div><p className="total">Total <strong>{money(order.total)}</strong></p>
   {boot.checkout&&!order.payment_review&&['rejected','expired'].includes(order.payment)&&<button className="btn light" onClick={()=>retry(order.items)}>Reabrir itens na sacola</button>}
   {!order.payment_review&&order.payment_url&&['pending','rejected'].includes(order.payment)&&<a className="btn" href={order.payment_url}>Abrir pagamento</a>}

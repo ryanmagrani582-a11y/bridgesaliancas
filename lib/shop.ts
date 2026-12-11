@@ -3,12 +3,14 @@ export const stages = ['Recebido','Em produção','Pronto','Enviado','Disponíve
 export const quoteStages = ['Novo','Em atendimento','Proposta enviada','Convertido','Encerrado']
 export const paymentLabels: Record<string,string> = {pending:'Pendente',approved:'Aprovado',rejected:'Recusado',expired:'Expirado',refunded:'Estornado'}
 export type Variant = {id:string, sku:string, metal:string, width:number, finish:string, color?:string, photo?:number, stones?:string, price:number, engraving?:number, aros:number[], days:number, stock:number|null}
-export type Product = {slug:string, name:string, collection:string, description:string, images:string[], sale:'pair'|'unit'|'quote', featured:boolean, published:boolean, variants:Variant[], styles?:string[], official?:boolean, sourceUrl?:string, facts?:Record<string,string>}
+export type Package = {weight:number,height:number,width:number,length:number}
+export type ShippingRate = {id:number,name:string,company:string,price:number,days:number,insurance:number}
+export type Product = {slug:string, name:string, collection:string, description:string, images:string[], sale:'pair'|'unit'|'quote', featured:boolean, published:boolean, variants:Variant[], styles?:string[], official?:boolean, sourceUrl?:string, facts?:Record<string,string>,shippingPackage?:Package}
 export type Zone = {name:string,from:string,to:string,price:number,days:number}
-export type Settings = {zones:Zone[],pickup:boolean, pickupInfo?:string, whatsapp:string,email:string,instagram:string,hero:string,heroTitle:string, heroMobile?:string, policies:Record<string,string>,faq:[string,string][], aroGuide:{size:number,diameter:number}[], business:string,hours:string}
+export type Settings = {zones:Zone[],pickup:boolean, pickupInfo?:string, whatsapp:string,email:string,instagram:string,hero:string,heroTitle:string, heroMobile?:string, policies:Record<string,string>,faq:[string,string][], aroGuide:{size:number,diameter:number}[], business:string,hours:string,shippingAuthorization?:string}
 export type CartLine = {key:string, slug:string, variant:string, sizes:number[], inscriptions:string[], qty:number}
 export type Snapshot = CartLine & {name:string, sku:string, metal:string, width:number, finish:string, stones?:string, unit:number, subtotal:number, days:number, image:string}
-export type Order = {id:string, code:string, token?:string, created_at:string, items:Snapshot[], payment:string, status:string, total:number, shipping:number, production:number, transit:number, customer?:{name:string,email:string}, address?:Record<string,string>, payment_url?:string,payment_review?:string,infinitepay_transaction?:string}
+export type Order = {id:string, code:string, token?:string, created_at:string, items:Snapshot[], payment:string, status:string, total:number, shipping:number, production:number, transit:number, customer?:{name:string,email:string,cpf?:string,phone?:string}, address?:Record<string,string>, payment_url?:string,payment_review?:string,infinitepay_transaction?:string,shipping_details?:ShippingRate&{package:Package,authorization:string,quote_id:string},tracking?:string,provider_status?:string}
 export type Quote = {id:string, code:string, created_at:string, status:string, details:Record<string,string>}
 
 export const money = (cents:number) => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents / 100)

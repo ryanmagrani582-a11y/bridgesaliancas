@@ -37,7 +37,7 @@ export async function createPayment(order:StoredOrder):Promise<StoredOrder>{
   const a=order.address
   const result=await request('links',{items,order_nsu:order.id,redirect_url:redirect.toString(),
     webhook_url:site()+'/api/webhook/infinitepay',
-    ...(order.customer?{customer:order.customer}:{}),
+    ...(order.customer?{customer:{name:order.customer.name,email:order.customer.email,...(order.customer.phone?{phone_number:'+55'+order.customer.phone}:{})}}:{}),
     ...(a?.method==='entrega'?{address:{cep:a.cep,street:a.street,number:a.number,neighborhood:a.district,city:a.city,state:a.state,complement:a.complement}}:{}),
     ...(apiKey()?{options:{single_payment:true,valid_until:new Date(order.expires_at).toISOString()}}:{})
   })

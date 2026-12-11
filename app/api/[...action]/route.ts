@@ -2,9 +2,10 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 import {NextRequest,NextResponse} from 'next/server'
 import {z} from 'zod'
 import {ApiError,adminState,auth,db,mediaUpload,orderByToken,rpc,sandboxMode,infinitepayMode,selectOrder} from '../../../lib/server'
-import {checkoutSchema,productSchema,quoteSchema,settingsSchema,statusSchema} from '../../../lib/schemas'
+import {checkoutSchema,productSchema,quoteSchema,settingsSchema,statusSchema,shippingRequestSchema} from '../../../lib/schemas'
 import type {Order} from '../../../lib/shop'
 import {callbackSchema,createPayment,verifyPayment} from '../../../lib/infinitepay'
+import {calculateShipping,shippingEdge,validCPF} from '../../../lib/shipping'
 
 export const dynamic='force-dynamic'
 const cookie='bridges-session'
@@ -47,7 +48,12 @@ export async function GET(req:NextRequest,ctx:Route){
     const path=(await ctx.params).action.join('/')
     if(path==='order'){
       const token=z.uuid().parse(req.nextUrl.searchParams.get('token'))
-      return payload(selectOrder(await orderByToken(token)))
+      const order=await orderByToken(token)
+      let shipping={}
+      if(infinitepayMode()&&order.address?.method==='entrega'){
+        try{shipping=await shippingEdge<{tracking?:string,provider_status?:string}>({action:'public_tracking',order_token:token})}catch{}
+      }
+      return payload({...selectOrder(order),...shipping})
     }
     if(path==='admin')return payload(await adminState((await staff(req)).role))
     throw new ApiError('Página indisponível.',404)
@@ -126,10 +132,22 @@ export async function POST(req:NextRequest,ctx:Route){
       const result=await verifyPayment({order_nsu:fields.order_nsu,transaction_nsu:fields.transaction_nsu,slug:fields.slug},order)
       return payload(selectOrder(result.order))
     }
+    if(path==='shipping/quote'){
+      if(!infinitepayMode())throw new ApiError('Cotação indisponível.',503)
+      const fields=shippingRequestSchema.parse(body)
+      const ip=(req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')||'unknown').split(',')[0].trim().slice(0,100)
+      return payload(await calculateShipping(fields.cep,fields.items,ip))
+    }
     if(path==='checkout'){
       if(!sandboxMode()&&!infinitepayMode())throw new ApiError('Checkout ainda não habilitado.',503)
       const fields=checkoutSchema.parse(body)
-      const order=await rpc<Order&{expires_at:string}>('bridges_checkout',{p_request:fields.request,p_customer:fields.customer,p_address:fields.address,p_items:fields.items})
+      if(infinitepayMode()&&(!fields.customer.cpf||!validCPF(fields.customer.cpf)||!fields.customer.phone||!/^\d{10,11}$/.test(fields.customer.phone)))throw new ApiError('Informe CPF e telefone válidos.',400)
+      const base={p_request:fields.request,p_customer:fields.customer,p_address:fields.address,p_items:fields.items}
+      let order:Order&{expires_at:string}
+      if(infinitepayMode()&&fields.address.method==='entrega'){
+        if(!fields.shippingQuote||!fields.shippingService)throw new ApiError('Selecione uma cotação de frete válida.',400)
+        order=await rpc('bridges_checkout_shipping',{...base,p_quote:fields.shippingQuote,p_service:fields.shippingService})
+      }else order=await rpc('bridges_checkout',base)
       return payload(selectOrder(infinitepayMode()?await createPayment(order):order,true),201)
     }
     if(path==='simulate'){
