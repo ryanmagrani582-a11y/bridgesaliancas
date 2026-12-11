@@ -18,8 +18,15 @@ function failure(error:unknown) {
   return payload({error:'Serviço temporariamente indisponível.'},503)
 }
 function guardOrigin(req:NextRequest) {
-  const actual=req.headers.get('origin'), site=new URL(process.env.BRIDGES_URL||req.nextUrl.origin)
-  if(actual!==site.origin)throw new ApiError('Origem da solicitação inválida.',403)
+  const actual=req.headers.get('origin')
+  const configured=new URL(process.env.BRIDGES_URL||req.nextUrl.origin).origin
+  const allowed=new Set([configured])
+  if(process.env.BRIDGES_MODE==='production'){
+    // Both explicitly assigned production domains belong to this storefront.
+    allowed.add('https://loja.bridgesaliancas.com.br')
+    allowed.add('https://bridgesaliancas.vercel.app')
+  }
+  if(!actual||!allowed.has(actual))throw new ApiError('Origem da solicitação inválida.',403)
 }
 async function staff(req:NextRequest) {
   const token=req.cookies.get(cookie)?.value
