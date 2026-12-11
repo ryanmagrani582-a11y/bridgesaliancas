@@ -8,7 +8,7 @@ export type Zone = {name:string,from:string,to:string,price:number,days:number}
 export type Settings = {zones:Zone[],pickup:boolean, pickupInfo?:string, whatsapp:string,email:string,instagram:string,hero:string,heroTitle:string, heroMobile?:string, policies:Record<string,string>,faq:[string,string][], aroGuide:{size:number,diameter:number}[], business:string,hours:string}
 export type CartLine = {key:string, slug:string, variant:string, sizes:number[], inscriptions:string[], qty:number}
 export type Snapshot = CartLine & {name:string, sku:string, metal:string, width:number, finish:string, stones?:string, unit:number, subtotal:number, days:number, image:string}
-export type Order = {id:string, code:string, token?:string, created_at:string, items:Snapshot[], payment:string, status:string, total:number, shipping:number, production:number, transit:number, customer?:{name:string,email:string}, address?:Record<string,string>, payment_url?:string}
+export type Order = {id:string, code:string, token?:string, created_at:string, items:Snapshot[], payment:string, status:string, total:number, shipping:number, production:number, transit:number, customer?:{name:string,email:string}, address?:Record<string,string>, payment_url?:string,payment_review?:string,infinitepay_transaction?:string}
 export type Quote = {id:string, code:string, created_at:string, status:string, details:Record<string,string>}
 
 export const money = (cents:number) => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents / 100)

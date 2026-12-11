@@ -1,9 +1,10 @@
 import {createHmac,timingSafeEqual} from 'node:crypto'
 import {NextRequest,NextResponse} from 'next/server'
 import {z} from 'zod'
-import {ApiError,adminState,auth,db,mediaUpload,orderByToken,rpc,sandboxMode,selectOrder} from '../../../lib/server'
+import {ApiError,adminState,auth,db,mediaUpload,orderByToken,rpc,sandboxMode,infinitepayMode,selectOrder} from '../../../lib/server'
 import {checkoutSchema,productSchema,quoteSchema,settingsSchema,statusSchema} from '../../../lib/schemas'
 import type {Order} from '../../../lib/shop'
+import {callbackSchema,createPayment,verifyPayment} from '../../../lib/infinitepay'
 
 export const dynamic='force-dynamic'
 const cookie='bridges-session'
@@ -63,6 +64,16 @@ export async function POST(req:NextRequest,ctx:Route){
       await rpc('bridges_payment',{p_event:event.event,p_order:event.order,p_status:event.status,p_amount:event.amount})
       return payload({received:true})
     }
+    if(path==='webhook/infinitepay'){
+      if(!infinitepayMode())throw new ApiError('Evento indisponível.',404)
+      const raw=await req.text()
+      if(raw.length>50000)throw new ApiError('Evento inválido.',400)
+      let event;try{event=JSON.parse(raw)}catch{throw new ApiError('Evento inválido.',400)}
+      const fields=callbackSchema.parse({order_nsu:event?.order_nsu,transaction_nsu:event?.transaction_nsu,slug:event?.invoice_slug??event?.slug})
+      const result=await verifyPayment(fields)
+      if(!result.verified)throw new ApiError('Pagamento ainda não confirmado.',400)
+      return payload({received:true})
+    }
     guardOrigin(req)
     if(path==='admin/media'){
       const actor=await staff(req)
@@ -100,11 +111,18 @@ export async function POST(req:NextRequest,ctx:Route){
       const [quote]=await db<{code:string}[]>('bridges_quotes?select=code',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({details})})
       return payload(quote,201)
     }
+    if(path==='payment/verify'){
+      if(!infinitepayMode())throw new ApiError('Pagamento indisponível.',404)
+      const fields=callbackSchema.extend({token:z.uuid()}).parse(body)
+      const order=await orderByToken(fields.token)
+      const result=await verifyPayment({order_nsu:fields.order_nsu,transaction_nsu:fields.transaction_nsu,slug:fields.slug},order)
+      return payload(selectOrder(result.order))
+    }
     if(path==='checkout'){
-      if(!sandboxMode())throw new ApiError('Checkout ainda não habilitado.',503)
+      if(!sandboxMode()&&!infinitepayMode())throw new ApiError('Checkout ainda não habilitado.',503)
       const fields=checkoutSchema.parse(body)
-      const order=await rpc<Order>('bridges_checkout',{p_request:fields.request,p_customer:fields.customer,p_address:fields.address,p_items:fields.items})
-      return payload(selectOrder(order,true),201)
+      const order=await rpc<Order&{expires_at:string}>('bridges_checkout',{p_request:fields.request,p_customer:fields.customer,p_address:fields.address,p_items:fields.items})
+      return payload(selectOrder(infinitepayMode()?await createPayment(order):order,true),201)
     }
     if(path==='simulate'){
       if(!sandboxMode())throw new ApiError('Ação indisponível.',404)

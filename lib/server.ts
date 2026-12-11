@@ -6,6 +6,7 @@ import type {Boot} from './client'
 export const databaseConfigured=()=>!!(process.env.SUPABASE_URL&&process.env.SUPABASE_SECRET_KEY&&process.env.SUPABASE_PUBLISHABLE_KEY)
 export const previewMode=()=>process.env.BRIDGES_MODE==='demo'
 export const sandboxMode=()=>process.env.BRIDGES_MODE==='sandbox'&&databaseConfigured()
+export const infinitepayMode=()=>process.env.BRIDGES_MODE==='production'&&databaseConfigured()&&!!process.env.INFINITEPAY_HANDLE
 export class ApiError extends Error {constructor(message:string,public status=400){super(message)}}
 function endpoint(path:string) {return (process.env.SUPABASE_URL??'').replace(/\/$/,'')+'/'+path}
 async function response<T>(r:Response):Promise<T> {
@@ -55,7 +56,7 @@ export const catalog=async (all=false)=>{
 export async function loadBoot():Promise<Boot> {
   if(previewMode())return previewBoot
   const [products,data]=await Promise.all([catalog(),settings()])
-  return {demo:sandboxMode(),local:false,checkout:sandboxMode(),products,settings:data}
+  return {demo:sandboxMode(),local:false,checkout:sandboxMode()||infinitepayMode(),products,settings:data}
 }
 export async function orderByToken(token:string) {
   const [order]=await db<(Order&{expires_at:string})[]>('bridges_orders?select=*&token=eq.'+encodeURIComponent(token))
@@ -63,15 +64,15 @@ export async function orderByToken(token:string) {
   return order
 }
 export const selectOrder=(o:Order&{expires_at?:string},includeToken=false)=>{
-  const {id,code,items,payment,status,total,shipping,production,transit,created_at,payment_url}=o
+  const {id,code,items,payment,status,total,shipping,production,transit,created_at,payment_url,payment_review}=o
   const expired=['pending','rejected'].includes(payment)&&o.expires_at&&Date.parse(o.expires_at)<=Date.now()
-  return {id,code,items,payment:expired?'expired':payment,status,total,shipping,production,transit,created_at,payment_url,...(includeToken?{token:o.token}:{})}
+  return {id,code,items,payment:expired?'expired':payment,status,total,shipping,production,transit,created_at,payment_url,payment_review,...(includeToken?{token:o.token}:{})}
 }
 export async function adminState(role:string){
   const manage=role==='administrador',service=manage||role==='atendimento'
   const [products,data,orders,quotes,audit]=await Promise.all([
     role!=='atendimento'?catalog(true):Promise.resolve([]),manage?settings():Promise.resolve(defaultSettings),
-    service?db<Order[]>('bridges_orders?select=id,code,created_at,status,payment,total,shipping,production,transit,items,customer,address&order=created_at.desc&limit=250'):Promise.resolve([]),
+    service?db<Order[]>('bridges_orders?select=id,code,created_at,status,payment,total,shipping,production,transit,items,customer,address,payment_url,payment_review,infinitepay_transaction&order=created_at.desc&limit=250'):Promise.resolve([]),
     service?db<Quote[]>('bridges_quotes?select=*&order=created_at.desc&limit=250'):Promise.resolve([]),
     manage?db('bridges_audit?select=id,actor,action,subject,created_at&order=id.desc&limit=200'):Promise.resolve([])
   ])
