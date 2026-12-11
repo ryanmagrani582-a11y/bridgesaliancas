@@ -249,26 +249,31 @@ const homeSelection=[
   {slug:'catalogo-ane03',title:'Anel dourado'}
 ]
 function BridgesHighlights({products,link}:{products:Product[],link:Link}) {
-  const selected=homeSelection.flatMap(item=>{
-    const product=products.find(p=>p.slug===item.slug)
-    return product?[{product,title:item.title,image:'/img/destaques/'+item.slug+'.webp'}]:[]
+  const available=products.filter(p=>p.published&&p.sale!=='quote'&&p.images.length>0&&p.variants.some(v=>v.stock!==0&&v.price>0))
+  const preferred=homeSelection.flatMap(item=>{
+    const product=available.find(p=>p.slug===item.slug)
+    return product?[product]:[]
   })
+  const ordered=[...available.filter(p=>p.featured),...preferred,...available]
+  const selected=Array.from(new Map(ordered.map(p=>[p.slug,p])).values()).slice(0,12).map(product=>({
+    product,title:product.name,image:product.images[0]
+  }))
   if(!selected.length)return null
   return <section className="bridges-selection" aria-labelledby="bridges-selection-title">
     <div className="wrap">
       <div className="bridges-selection-heading">
         <div>
           <h2 id="bridges-selection-title">Peças em destaque</h2>
-          <p>Conheça alguns dos modelos do catálogo oficial da Bridges.</p>
+          <p>Descubra nossas alianças e joias disponíveis para compra.</p>
         </div>
         {link('/aliancas','Ver catálogo completo','btn gold home-gold')}
       </div>
       <div className="bridges-selection-grid">{selected.map(({product,title,image})=><article className="bridges-selection-card" key={product.slug}>
-        {link('/produto/'+product.slug,<><div className="bridges-selection-photo"><Pic src={image} alt={product.name}/></div>
+        {link('/produto/'+product.slug,<><div className="bridges-selection-photo"><Pic src={image} alt={product.name} width={550}/></div>
           <div className="bridges-selection-info">
             <p>{product.facts?.Referência??product.variants[0]?.sku} <span>{product.sale!=='quote'&&Number.isFinite(bestPrice(product))?money(bestPrice(product)):'Indisponível'}</span></p>
             <h3>{title}</h3>
-            <span className="bridges-selection-detail">Ver peça</span>
+            <span className="bridges-selection-detail">Escolher peça</span>
           </div>
         </>,'bridges-selection-link')}
       </article>)}</div>
