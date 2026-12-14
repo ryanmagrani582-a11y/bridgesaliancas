@@ -2,7 +2,8 @@ import type {Metadata} from 'next'
 import {notFound} from 'next/navigation'
 import Store from '../store'
 import {loadBoot} from '../../lib/server'
-import {bestPrice,metals,slugify} from '../../lib/shop'
+import {metals,slugify} from '../../lib/shop'
+import {merchantImage,merchantLink,merchantBrand,merchantTitle,merchantDescription} from '../../lib/merchant'
 export const dynamic='force-dynamic'
 type PageProps={params:Promise<{path?:string[]}>,searchParams:Promise<Record<string,string|string[]|undefined>>}
 const text:Record<string,[string,string]>={
@@ -32,8 +33,9 @@ export default async function Page({params,searchParams}:PageProps) {
   if(parts.length&&!(parts.length===1&&parts[0] in text&&parts[0]!=='politicas')&&
     !(parts.length===2&&(product||parts[0]==='aliancas'&&metals.some(m=>slugify(m)===parts[1])||parts[0]==='politicas'&&boot.settings.policies[parts[1]]))) notFound()
   for(const [key,value] of Object.entries(await searchParams)){if(typeof value==='string')query.set(key,value)}
-  const item=product&&!boot.demo?{'@context':'https://schema.org','@type':'Product',name:product.name,description:product.description,
-    image:product.images,brand:{'@type':'Brand',name:'Bridges Alianças'},
-    ...(boot.checkout&&product.sale!=='quote'&&Number.isFinite(bestPrice(product))?{offers:{'@type':'Offer',priceCurrency:'BRL',price:bestPrice(product)/100,availability:'https://schema.org/'+(product.variants.some(v=>(v.stock??0)>0)?'InStock':'PreOrder')}}:{})}:null
+  const selected=product?.variants.find(v=>v.id===query.get('variante'))??product?.variants.find(v=>v.color===query.get('cor')&&v.stock!==0)??product?.variants.find(v=>v.stock!==0)??product?.variants[0]
+  const item=product&&!boot.demo?{'@context':'https://schema.org','@type':'Product',name:selected?merchantTitle(product,selected):product.name,description:selected?merchantDescription(product,selected):product.description,
+    image:product.images.map(merchantImage).filter(Boolean),brand:{'@type':'Brand',name:merchantBrand},...(selected?.sku?{sku:selected.sku}:{}),...(selected?.color?{color:selected.color}:{}),
+    ...(boot.checkout&&product.sale!=='quote'&&selected&&selected.price>0?{offers:{'@type':'Offer',url:merchantLink(product,selected),priceCurrency:'BRL',price:selected.price/100,itemCondition:'https://schema.org/NewCondition',availability:'https://schema.org/'+(selected.stock===0?'OutOfStock':'InStock')}}:{})}:null
   return <>{item&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(item).replace(/</g,'\\u003c')}}/>}<Store boot={boot} initialPath={'/'+parts.join('/')+(query.size?'?'+query:'')}/></>
 }

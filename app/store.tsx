@@ -148,7 +148,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
       </form></details><p className="muted catalog-count">{matching.length} {matching.length===1?'modelo':'modelos'}</p>{matching.length?cards(matching.slice((page-1)*24,page*24),color):<p>Nenhum modelo encontrado.</p>}
       {pages>1&&<nav className="pagination" aria-label="Páginas do catálogo">{page>1&&link(pageUrl(page-1),'Anterior','btn light')}<span>Página {page} de {pages}</span>{page<pages&&link(pageUrl(page+1),'Próxima','btn light')}</nav>}
     </section>
-  } else if(product) content=<><Configure key={product.slug+'-'+(params.get('cor')??'')} product={product} initialColor={params.get('cor')} settings={settings} link={link} go={go} add={add} canBuy={boot.checkout}/><section className="wrap section"><h2>Veja também</h2>{cards(products.filter(p=>p.slug!==product.slug&&p.variants.some(v=>v.stock!==0)).slice(0,3))}</section></>
+  } else if(product) content=<><Configure key={product.slug+'-'+(params.get('variante')??params.get('cor')??'')} product={product} initialColor={params.get('cor')} initialVariant={params.get('variante')} settings={settings} link={link} go={go} add={add} canBuy={boot.checkout}/><section className="wrap section"><h2>Veja também</h2>{cards(products.filter(p=>p.slug!==product.slug&&p.variants.some(v=>v.stock!==0)).slice(0,3))}</section></>
   else if(pathname==='/guia-de-aros') content=<section className="wrap section narrow"><h1>Guia de Aros</h1><AroGuide settings={settings} demo={boot.demo}/></section>
   else if(pathname==='/sob-medida') content=<section className="wrap section narrow"><h1>Escolha suas alianças</h1><p>Selecione o modelo e personalize cada peça diretamente no catálogo.</p>{link('/aliancas','Ver catálogo','btn')}</section>
   else if(pathname==='/sacola') content=<Bag products={products} cart={cart} setCart={setCart} link={link} canBuy={boot.checkout} installments={boot.checkout&&!boot.demo&&settings.installments10Confirmed===true}/>
@@ -345,13 +345,13 @@ function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,search
   <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div><FooterTrust checkout={boot.checkout&&!boot.demo}/><div className="wrap footer-credit"><span>Desenvolvido por <a href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">PUSHR</a></span><a className="footer-credit-site" href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">www.pushr.com.br</a></div></footer>
   <a className="whatsapp" href={wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')} aria-label="Falar com a Bridges no WhatsApp"><Icon name="chat"/></a></>
 }
-function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
-  const [variant,setVariant]=useState(p.variants.find(v=>v.color===initialColor&&v.stock!==0)?.id??p.variants.find(v=>v.stock!==0)?.id??p.variants[0]?.id)
+function Configure({product:p,initialColor,initialVariant,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,initialVariant:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
+  const [variant,setVariant]=useState(p.variants.find(v=>v.id===initialVariant)?.id??p.variants.find(v=>v.color===initialColor&&v.stock!==0)?.id??p.variants.find(v=>v.stock!==0)?.id??p.variants[0]?.id)
   const v=p.variants.find(v=>v.id===variant)
   const quoteOnly=p.sale==='quote'||!canBuy
   const pack=p.sale==='pair'&&!quoteOnly?2:1
   const maxPieces=quoteOnly?10:Math.max(pack,Math.min(10*pack,(v?.stock??10)*pack))
-  const initialCount=Math.min(2,maxPieces)
+  const initialCount=initialVariant&&!quoteOnly?pack:Math.min(2,maxPieces)
   const [sizes,setSizes]=useState<number[]>(Array(initialCount).fill(0))
   const [texts,setTexts]=useState<string[]>(Array(initialCount).fill(''))
   const count=sizes.length
