@@ -310,6 +310,31 @@ function BridgesEditorial({link}:{link:Link}) {
 }
 function Brand(){return <span className="brand-lockup"><Pic src="/img/bridges-mark.webp" alt="" priority/><span>Bridges<small>Alianças</small></span></span>}
 const policyNames:Record<string,string>={privacidade:'Privacidade',compra:'Compra',entrega:'Entrega',trocas:'Trocas',garantia:'Garantia'}
+function FooterTrust({checkout}:{checkout:boolean}){
+  const safeBrowsing='https://transparencyreport.google.com/safe-browsing/search?url=loja.bridgesaliancas.com.br'
+  const googleSearch='https://www.google.com/search?q=Bridges+Alian%C3%A7as+Curitiba'
+  return <div className="wrap footer-trust">
+    {checkout&&<section className="footer-trust-section" aria-label="Meios de pagamento">
+      <h3>Meios de pagamento</h3>
+      <div className="footer-payment-brands">
+        <span className="footer-payment-brand payment-visa" aria-label="Visa">VISA</span>
+        <span className="footer-payment-brand payment-mastercard" aria-label="Mastercard"><svg viewBox="0 0 40 25" aria-hidden="true"><circle cx="15" cy="12.5" r="11" fill="#eb001b"/><circle cx="25" cy="12.5" r="11" fill="#f79e1b"/><path d="M20 2.7a11 11 0 0 1 0 19.6 11 11 0 0 1 0-19.6Z" fill="#ff5f00"/></svg><small>mastercard</small></span>
+        <span className="footer-payment-brand payment-amex" aria-label="American Express"><span>AMERICAN<br/>EXPRESS</span></span>
+        <span className="footer-payment-brand payment-elo" aria-label="Elo"><span>elo<span className="elo-accent">●</span></span></span>
+        <span className="footer-payment-brand payment-pix" aria-label="Pix"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7.5 10.5 14 4a2.8 2.8 0 0 1 4 0l6.5 6.5h-3L17 15a1.4 1.4 0 0 1-2 0l-4.5-4.5Zm0 11L14 28a2.8 2.8 0 0 0 4 0l6.5-6.5h-3L17 17a1.4 1.4 0 0 0-2 0l-4.5 4.5ZM5.5 12.5l-2 2a2.1 2.1 0 0 0 0 3l2 2H10l4.5-4.5a2.1 2.1 0 0 1 3 0L22 19.5h4.5l2-2a2.1 2.1 0 0 0 0-3l-2-2H22L17.5 17a2.1 2.1 0 0 1-3 0L10 12.5Z" fill="#32bcad"/></svg><span>pix</span></span>
+      </div>
+      <small className="footer-trust-caption">Cartões de crédito e Pix · Processamento pela InfinitePay</small>
+    </section>}
+    <section className="footer-trust-section" aria-label="Segurança e confiança">
+      <h3>Segurança e confiança</h3>
+      <div className="footer-security-badges">
+        <span className="footer-security-badge footer-https"><Icon name="shield"/><span><strong>Conexão protegida</strong><small>Criptografia HTTPS</small></span></span>
+        <a className="footer-security-badge" href={safeBrowsing} target="_blank" rel="noopener noreferrer" aria-label="Verificar o domínio no Google Safe Browsing"><Icon name="shield"/><span><strong>Google Safe Browsing</strong><small>Verificar segurança ↗</small></span></a>
+        <a className="footer-security-badge" href={googleSearch} target="_blank" rel="noopener noreferrer"><span className="footer-google-g" aria-hidden="true">G</span><span><strong>Bridges no Google</strong><small>Consultar avaliações ↗</small></span></a>
+      </div>
+    </section>
+  </div>
+}
 function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,searchText,setSearchText,submitSearch,quantity}:{children:ReactNode,settings:Settings,boot:Boot,link:Link,menu:boolean,setMenu:(b:boolean)=>void,search:boolean,setSearch:(b:boolean)=>void,searchText:string,setSearchText:(s:string)=>void,submitSearch:(e:FormEvent)=>void,quantity:number}) {
   return <><a className="skip" href="#conteudo" onClick={e=>{e.preventDefault();document.getElementById('conteudo')?.focus()}}>Ir ao conteúdo</a><div className="top-strip">{boot.demo?'PRÉVIA DEMONSTRATIVA · SEM COBRANÇAS REAIS':'ALIANÇAS PERSONALIZADAS EM CURITIBA E REGIÃO'}</div><header className="site-header">
     <div className="wrap nav"><button className="icon mobile-menu" aria-label="Menu" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Icon name="menu"/></button>{link('/',<Brand/>,'brand')}
@@ -318,7 +343,7 @@ function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,search
     {search&&<form className="wrap searchbar" onSubmit={submitSearch}><label>Buscar alianças<input autoFocus value={searchText} onChange={e=>setSearchText(e.target.value)} placeholder="Nome, SKU ou detalhe"/></label><button className="btn">Buscar</button></form>}
   </header>
   <main id="conteudo" tabIndex={-1}>{children}</main>
-  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div><div className="wrap footer-credit"><span>Desenvolvido por <a href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">PUSHR</a></span><a className="footer-credit-site" href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">www.pushr.com.br</a></div></footer>
+  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div><FooterTrust checkout={boot.checkout&&!boot.demo}/><div className="wrap footer-credit"><span>Desenvolvido por <a href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">PUSHR</a></span><a className="footer-credit-site" href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">www.pushr.com.br</a></div></footer>
   <a className="whatsapp" href={wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')} aria-label="Falar com a Bridges no WhatsApp"><Icon name="chat"/></a></>
 }
 function Configure({product:p,initialColor,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
