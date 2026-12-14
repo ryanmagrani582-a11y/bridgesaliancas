@@ -57,7 +57,7 @@ export async function loadBoot():Promise<Boot> {
   if(previewMode())return previewBoot
   const [products,data,seo]=await Promise.all([catalog(),settings(),import('./seo-server').then(m=>m.publicSeo()).catch(()=>({articles:[],seoOverrides:[]}))])
   const {shippingAuthorization,...publicSettings}=data
-  return {demo:sandboxMode(),local:false,checkout:sandboxMode()||infinitepayMode(),products,settings:publicSettings,...seo}
+  return {demo:sandboxMode(),local:false,checkout:sandboxMode()||infinitepayMode(),products,settings:publicSettings,...seo,...(infinitepayMode()&&/^G-[A-Z0-9]{4,20}$/.test(process.env.GA4_MEASUREMENT_ID??'')?{analyticsId:process.env.GA4_MEASUREMENT_ID}:{})}
 }
 export async function orderByToken(token:string) {
   const [order]=await db<(Order&{expires_at:string})[]>('bridges_orders?select=*&token=eq.'+encodeURIComponent(token))

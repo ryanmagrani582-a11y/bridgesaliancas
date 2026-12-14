@@ -9,6 +9,8 @@ import {Admin} from './admin'
 import {goldColors,styles} from '../lib/bridges-catalog'
 import {guides,guidePath,homeTitle} from '../lib/seo-content'
 import {activeCategories,categoryFor,categoryProducts,articlePath,defaultCover,localTitle} from '../lib/seo-advanced'
+import {Analytics} from './analytics'
+import {event,commerce,item,cartItems,purchase} from '../lib/analytics'
 
 const icons:Record<string,ReactNode> = {
   instagram:<><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01" strokeWidth="2.5"/></>,
@@ -58,7 +60,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
     setPath(next);setMenu(false);setSearch(false);refresh()
     if(scroll) window.scrollTo(0,0)
   }
-  const link=(url:string,children:ReactNode,cls?:string)=><a href={boot.local?'#'+url:url} className={cls} onClick={e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();go(url)}}}>{children}</a>
+  const link=(url:string,children:ReactNode,cls?:string)=><a href={boot.local?'#'+url:url} className={cls} onClick={e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();if(url.startsWith('/produto/')){const [target,qs]=url.split('?'),p=products.find(p=>target==='/produto/'+p.slug),params=new URLSearchParams(qs),v=p?.variants.find(v=>v.id===params.get('variante'))??p?.variants.find(v=>v.color===params.get('cor')&&v.stock!==0)??p?.variants.find(v=>v.stock!==0);if(p&&v)commerce('select_item',[item(p,v)])}go(url)}}}>{children}</a>
   const pathname=path.split('?')[0]
   const seoCategory=categoryFor(pathname)
   const categoryLinks=activeCategories(products)
@@ -66,12 +68,12 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   const product=products.find(p=>pathname==='/produto/'+p.slug)
   const title=product?.name??seoCategory?.title??boot.articles?.find(a=>articlePath(a)===pathname)?.title??guides.find(g=>guidePath(g.slug)===pathname)?.title??({'/guias':'Guias de alianças','/aliancas':'Alianças','/sob-medida':'Sob Medida','/guia-de-aros':'Guia de Aros','/sobre':'Sobre a Bridges','/sacola':'Sacola','/checkout':'Checkout','/acompanhar':'Acompanhar pedido','/admin':'Painel Bridges'} as Record<string,string>)[pathname]
   useEffect(()=>{if(pathname!==initialPath.split('?')[0])document.title=title?title+' | Bridges Alianças':pathname==='/blog'?'Blog | Bridges Alianças':homeTitle},[title,pathname,initialPath])
-  const add=(lines:CartLine[])=>{evaluate(products,[...cart,...lines]);setCart(prev=>[...prev,...lines]);go('/sacola')}
+  const add=(lines:CartLine[])=>{evaluate(products,[...cart,...lines]);commerce('add_to_cart',cartItems(products,lines));setCart(prev=>[...prev,...lines]);go('/sacola')}
   const curated=styles.filter(style=>products.some(p=>p.styles?.includes(style.id)))
   const hasCatalog=curated.length>0
   const hasPricedProducts=products.some(p=>p.sale!=='quote'||hasEstimate(p))
   const hasMixedSources=products.some(p=>p.official)&&products.some(p=>!p.official)
-  const cards=(items:Product[],tone?:string|null)=><div className="cards">{items.map(p=>{
+  const cards=(items:Product[],tone?:string|null)=><div className="cards"><ListMeasurement products={items} tone={tone}/>{items.map(p=>{
     const choice=tone?p.variants.find(v=>v.color===tone):undefined
     const photo=choice?.photo??0
     const detail=p.images.length>p.variants.length?p.variants.length:photo===0?1:0
@@ -83,7 +85,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
     </article>
   })}</div>
   const genericWhatsapp=wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')
-  function submitSearch(e:FormEvent) {e.preventDefault();go('/aliancas?q='+encodeURIComponent(searchText))}
+  function submitSearch(e:FormEvent) {e.preventDefault();event('search',{search_type:'catalogo'});go('/aliancas?q='+encodeURIComponent(searchText))}
   let content:ReactNode
   if(pathname==='/') content=<>
     <HomeHero settings={settings} hasCatalog={hasCatalog} link={link} whatsapp={genericWhatsapp}/>
@@ -170,7 +172,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   else if(pathname.startsWith('/politicas/')&&settings.policies[pathname.split('/')[2]]) content=<section className="wrap section narrow"><h1>{policyNames[pathname.split('/')[2]]??'Informações da loja'}</h1><p className="policy-copy">{settings.policies[pathname.split('/')[2]]}</p></section>
   else content=<section className="wrap section narrow"><h1>Página indisponível</h1>{link('/aliancas','Ver alianças','btn')}</section>
   if(pathname==='/admin') return <>{content}</>
-  return <Frame settings={settings} boot={boot} link={link} menu={menu} setMenu={setMenu} search={search} setSearch={setSearch} searchText={searchText} setSearchText={setSearchText} submitSearch={submitSearch} quantity={cart.reduce((sum,x)=>sum+x.qty*x.sizes.length,0)}>{content}</Frame>
+  return <><Frame settings={settings} boot={boot} link={link} menu={menu} setMenu={setMenu} search={search} setSearch={setSearch} searchText={searchText} setSearchText={setSearchText} submitSearch={submitSearch} quantity={cart.reduce((sum,x)=>sum+x.qty*x.sizes.length,0)}>{content}</Frame><Analytics id={boot.analyticsId} path={path}/></>
 }
 type Link = (url:string,children:ReactNode,cls?:string)=>ReactNode
 const heroOffers = [
@@ -264,6 +266,7 @@ function InstallmentPrice({cents,enabled,from=false}:{cents:number,enabled:boole
   const installment=Math.floor(cents/10)
   return <div className="installment-price">{from&&<span className="installment-from">A partir de</span>}{enabled&&installment>0?<><strong className="installment-main"><span>10x de</span> {money(installment)} <span className="installment-interest">sem juros</span></strong><span className="installment-full">Total: {money(cents)}</span>{cents%10!==0&&<span className="installment-note">Ajuste de centavos na última parcela.</span>}</>:<><strong className="installment-main">{money(cents)}</strong><span className="installment-full">Consulte parcelamento no pagamento</span></>}</div>
 }
+function ListMeasurement({products,tone}:{products:Product[],tone?:string|null}){const signature=products.map(p=>p.slug).join('|')+'|'+(tone??'');useEffect(()=>{const list=products.flatMap(p=>{const v=p.variants.find(v=>v.stock!==0&&(!tone||v.color===tone));return v?[item(p,v)]:[]});commerce('view_item_list',list,{item_list_name:'Catálogo'})},[signature]);return null}
 function BridgesHighlights({products,link,installments}:{products:Product[],link:Link,installments:boolean}) {
   const available=products.filter(p=>p.published&&p.sale!=='quote'&&p.images.length>0&&p.variants.some(v=>v.stock!==0&&v.price>0))
   const preferred=homeSelection.flatMap(item=>{
@@ -284,7 +287,7 @@ function BridgesHighlights({products,link,installments}:{products:Product[],link
         </div>
         {link('/aliancas','Ver catálogo completo','btn gold home-gold')}
       </div>
-      <div className="bridges-selection-grid">{selected.map(({product,title,image})=><article className="bridges-selection-card" key={product.slug}>
+      <div className="bridges-selection-grid"><ListMeasurement products={selected.map(s=>s.product)}/>{selected.map(({product,title,image})=><article className="bridges-selection-card" key={product.slug}>
         {link('/produto/'+product.slug,<><div className="bridges-selection-photo"><Pic src={image} alt={product.name} width={550}/></div>
           <div className="bridges-selection-info">
             <p>{product.facts?.Referência??product.variants[0]?.sku}</p>
@@ -367,6 +370,7 @@ function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,search
 function Configure({product:p,initialColor,initialVariant,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,initialVariant:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
   const [variant,setVariant]=useState(p.variants.find(v=>v.id===initialVariant)?.id??p.variants.find(v=>v.color===initialColor&&v.stock!==0)?.id??p.variants.find(v=>v.stock!==0)?.id??p.variants[0]?.id)
   const v=p.variants.find(v=>v.id===variant)
+  useEffect(()=>{if(v)commerce('view_item',[item(p,v)])},[p.slug,variant])
   const quoteOnly=p.sale==='quote'||!canBuy
   const pack=p.sale==='pair'&&!quoteOnly?2:1
   const maxPieces=quoteOnly?10:Math.max(pack,Math.min(10*pack,(v?.stock??10)*pack))
@@ -449,16 +453,18 @@ function QuoteForm({boot,settings,params}:{boot:Boot,settings:Settings,params:UR
 function Bag({products,cart,setCart,link,canBuy,installments}:{products:Product[],cart:CartLine[],setCart:(cart:CartLine[])=>void,link:Link,canBuy:boolean,installments:boolean}) {
   const [edit,setEdit]=useState('')
   let total=0,valid=true
+  useEffect(()=>{commerce('view_cart',cartItems(products,cart))},[])
   if(cart.length){try {total=evaluate(products,cart).reduce((sum,line)=>sum+line.subtotal,0)} catch {valid=false}}
   return <section className="wrap section"><div className="page-heading"><h1>Sua sacola</h1></div>{!cart.length?<div className="panel"><p>Sua sacola está vazia.</p>{link('/aliancas','Explorar alianças','btn')}</div>:<div className="checkout-layout"><div>{cart.map(line=>{
     const p=products.find(p=>p.slug===line.slug), v=p?.variants.find(v=>v.id===line.variant)
-    return <article className="panel bag-item" key={line.key}><Pic src={p?.images[v?.photo??0]??p?.images[0]} alt={p?.name??''} width={180}/><div><h3>{p?link('/produto/'+p.slug,p.name):'Modelo indisponível'}</h3>{v&&<p className="muted">{[v.color??v.metal,v.width?v.width+' mm':'',v.finish].filter(Boolean).join(' · ')}</p>}{line.sizes.map((size,i)=><p key={i}>Peça {i+1} · Aro {size}{line.inscriptions[i]?' · Gravação: '+line.inscriptions[i]:''}</p>)}<p>{line.qty*line.sizes.length} {line.qty*line.sizes.length===1?'aliança':'alianças'}{v?' · '+money((v.price+(v.engraving??0)*line.inscriptions.filter(s=>s.trim()).length)*line.qty):''}</p><div className="actions">{v&&<button className="text-link" onClick={()=>setEdit(edit===line.key?'':line.key)}>{edit===line.key?'Fechar edição':'Editar seleção'}</button>}<button className="text-link" onClick={()=>setCart(cart.filter(x=>x.key!==line.key))}>Remover</button></div>
+    return <article className="panel bag-item" key={line.key}><Pic src={p?.images[v?.photo??0]??p?.images[0]} alt={p?.name??''} width={180}/><div><h3>{p?link('/produto/'+p.slug,p.name):'Modelo indisponível'}</h3>{v&&<p className="muted">{[v.color??v.metal,v.width?v.width+' mm':'',v.finish].filter(Boolean).join(' · ')}</p>}{line.sizes.map((size,i)=><p key={i}>Peça {i+1} · Aro {size}{line.inscriptions[i]?' · Gravação: '+line.inscriptions[i]:''}</p>)}<p>{line.qty*line.sizes.length} {line.qty*line.sizes.length===1?'aliança':'alianças'}{v?' · '+money((v.price+(v.engraving??0)*line.inscriptions.filter(s=>s.trim()).length)*line.qty):''}</p><div className="actions">{v&&<button className="text-link" onClick={()=>setEdit(edit===line.key?'':line.key)}>{edit===line.key?'Fechar edição':'Editar seleção'}</button>}<button className="text-link" onClick={()=>{commerce('remove_from_cart',cartItems(products,[line]));setCart(cart.filter(x=>x.key!==line.key))}}>Remover</button></div>
     {edit===line.key&&v&&<form className="form-grid edit-bag" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);setCart(cart.map(l=>l.key===line.key?{...l,sizes:l.sizes.map((_,i)=>Number(f.get('aro'+i))),inscriptions:l.inscriptions.map((_,i)=>String(f.get('text'+i)??'').trim()),qty:l.qty}:l));setEdit('')}}>
       {line.sizes.map((size,i)=><label key={i}>Aro {i+1}<select name={'aro'+i} defaultValue={size}>{v.aros.map(x=><option key={x}>{x}</option>)}</select></label>)}{v.engraving!==undefined&&line.inscriptions.map((s,i)=><label key={i}>Gravação {i+1}<input name={'text'+i} defaultValue={s} maxLength={24}/></label>)}<p className="span-all ring-help">Para acrescentar outras alianças com tamanhos ou gravações diferentes, volte à página do produto e faça uma nova seleção.</p><button className="btn">Salvar</button></form>}</div></article>
   })}</div><aside className="panel summary"><h3>Resumo da sacola</h3>{valid?<div className="summary-installment"><span>Subtotal</span><InstallmentPrice cents={total} enabled={installments}/></div>:<p className="error">Revise os aros, as gravações e a disponibilidade da sacola.</p>}<p>Entrega calculada no checkout.</p>{valid&&canBuy&&link('/checkout','Ir para o checkout','btn full')}{!canBuy&&<p>O checkout está indisponível no momento.</p>}</aside></div>}</section>
 }
 function Checkout({boot,settings,products,cart,done}:{boot:Boot,settings:Settings,products:Product[],cart:CartLine[],done:(token:string,paymentUrl?:string)=>void}) {
   const [step,setStep]=useState(1)
+  useEffect(()=>{if(boot.checkout&&!boot.demo&&!boot.local)commerce('begin_checkout',cartItems(products,cart))},[])
   const [customer,setCustomer]=useState({name:'',email:'',cpf:'',phone:''})
   const [address,setAddress]=useState({method:'entrega',cep:'',street:'',number:'',district:'',city:'',state:'',complement:''})
   const [error,setError]=useState('')
@@ -500,11 +506,11 @@ function Checkout({boot,settings,products,cart,done}:{boot:Boot,settings:Setting
   }
   async function submit(e:FormEvent){
     e.preventDefault();setError('')
-    if(step<3){setStep(step+1);setRequest('');return}
+    if(step<3){if(step===2&&zone)commerce('add_shipping_info',cartItems(products,cart),{shipping_tier:address.method==='retirada'?'retirada':'entrega'});setStep(step+1);setRequest('');return}
     if(busy||!zone||!valid||!boot.checkout)return
     setBusy(true)
     const id=request||crypto.randomUUID();setRequest(id)
-    try {const order=await call<Order>(boot,'checkout',{request:id,customer,address,items:cart,...(live&&address.method==='entrega'?{shippingQuote:freight?.quote_id,shippingService:service}:{})});if(!order.token) throw new Error('Não foi possível gerar o link do pedido.');done(order.token,order.payment_url)}
+    try {commerce('add_payment_info',cartItems(products,cart),{payment_type:'InfinitePay'});const order=await call<Order>(boot,'checkout',{request:id,customer,address,items:cart,...(live&&address.method==='entrega'?{shippingQuote:freight?.quote_id,shippingService:service}:{})});if(!order.token) throw new Error('Não foi possível gerar o link do pedido.');done(order.token,order.payment_url)}
     catch(err){setError((err as Error).message)}finally{setBusy(false)}
   }
   return <section className="wrap section"><h1>Checkout</h1>{!valid||!boot.checkout?<p>Retorne à sacola para revisar os itens e a disponibilidade.</p>:<><div className="checkout-layout"><form className="panel form-grid" onSubmit={submit}><p className="eyebrow span-all">Etapa {step} de 3</p><h2 className="span-all">{['Identificação','Entrega','Pagamento'][step-1]}</h2>
@@ -523,6 +529,7 @@ function Track({boot,token,go,refresh,retry}:{boot:Boot,token:string,go:(path:st
   const [order,setOrder]=useState<Order>()
   const [error,setError]=useState('')
   const [note,setNote]=useState('')
+  useEffect(()=>{if(order&&!boot.demo&&!boot.local)purchase(order)},[order?.id,order?.payment,order?.payment_review])
   useEffect(()=>{
     if(!token)return
     let active=true, running=false
