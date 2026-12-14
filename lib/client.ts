@@ -2,7 +2,8 @@ import {defaultSettings,demoSettings,delivery,evaluate,paymentLabels,quoteStages
 import {bridgesCatalog} from './bridges-catalog'
 import type {CartLine,Order,Product,Quote,Settings,PricingRule} from './shop'
 
-export type Boot = {products:Product[],settings:Settings,demo:boolean,local:boolean,checkout:boolean}
+import type {Article,SeoOverride} from './seo-advanced'
+export type Boot = {products:Product[],settings:Settings,demo:boolean,local:boolean,checkout:boolean,articles?:Article[],seoOverrides?:SeoOverride[]}
 export const previewBoot:Boot = {products:bridgesCatalog,settings:demoSettings,demo:true,local:true,checkout:false}
 export type AdminData = {products:Product[],settings:Settings,orders:Order[],quotes:Quote[],role:string,pricing?:PricingRule}
 type DemoState = Omit<AdminData,'role'> & {requests:Record<string,string>}
