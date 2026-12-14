@@ -1,41 +1,63 @@
 import type {Metadata} from 'next'
+import {cache} from 'react'
 import {notFound} from 'next/navigation'
 import Store from '../store'
 import {loadBoot} from '../../lib/server'
 import {metals,slugify} from '../../lib/shop'
 import {merchantImage,merchantLink,merchantBrand,merchantTitle,merchantDescription} from '../../lib/merchant'
+import {siteBase,siteName,homeTitle,homeDescription,seoPages,policyTitles,guides,guidePath,concise} from '../../lib/seo-content'
 export const dynamic='force-dynamic'
 type PageProps={params:Promise<{path?:string[]}>,searchParams:Promise<Record<string,string|string[]|undefined>>}
-const text:Record<string,[string,string]>={
-  aliancas:['Alianças','Escolha alianças em ouro, prata e metais combinados.'],
-  'guia-de-aros':['Guia de Aros','Aprenda a medir o diâmetro interno da sua aliança.'],
-  'sob-medida':['Alianças sob medida','Solicite à Bridges um orçamento para alianças personalizadas.'],
-  sobre:['Sobre a Bridges','Joalheria especializada em alianças personalizadas em Curitiba.'],
-  sacola:['Sacola','Confira os detalhes selecionados.'],checkout:['Checkout','Confirme sua compra.'],
-  acompanhar:['Acompanhar pedido','Consulte o status do pedido Bridges.'],admin:['Painel Bridges','Administração da loja Bridges.'],
-  politicas:['Políticas','Consulte as condições publicadas pela Bridges.']
+const bootForRequest=cache(loadBoot)
+function valid(parts:string[],boot:Awaited<ReturnType<typeof loadBoot>>){
+ const path='/'+parts.join('/')
+ return parts.length===0||Object.prototype.hasOwnProperty.call(seoPages,path)||parts.length===2&&(parts[0]==='produto'&&boot.products.some(p=>p.slug===parts[1])||parts[0]==='aliancas'&&metals.some(m=>slugify(m)===parts[1])||parts[0]==='politicas'&&!!boot.settings.policies[parts[1]]||parts[0]==='guias'&&guides.some(g=>g.slug===parts[1]))
 }
-export async function generateMetadata({params}:PageProps):Promise<Metadata> {
-  const parts=(await params).path??[], url='/'+parts.join('/')
-  const boot=await loadBoot()
-  const product=parts[0]==='produto'?boot.products.find(p=>p.slug===parts[1]):undefined
-  const collection=parts[0]==='aliancas'&&parts[1]?metals.find(m=>slugify(m)===parts[1]):undefined
-  const [title,description]=text[parts[0]]??['Bridges Alianças','Alianças personalizadas em ouro e prata em Curitiba e região metropolitana.']
-  const pageTitle=product?.name??collection??title
-  const desc=product?.description??description
-  return {title:parts.length?pageTitle:{absolute:'Bridges Alianças | Alianças personalizadas em Curitiba'},description:desc,alternates:{canonical:url},robots:{index:!boot.demo&&!['admin','checkout','acompanhar','sacola'].includes(parts[0]),follow:!boot.demo},
-    openGraph:{title:pageTitle,description:desc,url,images:(product?.images??(boot.settings.hero?[boot.settings.hero]:[])).slice(0,1)}}
+function queryFrom(values:Record<string,string|string[]|undefined>){const q=new URLSearchParams();for(const [k,v] of Object.entries(values))if(typeof v==='string')q.set(k,v);return q}
+export async function generateMetadata({params,searchParams}:PageProps):Promise<Metadata> {
+ const parts=(await params).path??[],path='/'+parts.join('/'),q=queryFrom(await searchParams),boot=await bootForRequest()
+ if(!valid(parts,boot))return {title:'Página não encontrada',robots:{index:false,follow:false}}
+ const product=parts[0]==='produto'?boot.products.find(p=>p.slug===parts[1]):undefined
+ const collection=parts[0]==='aliancas'&&parts[1]?metals.find(m=>slugify(m)===parts[1]):undefined
+ const guide=parts[0]==='guias'?guides.find(g=>g.slug===parts[1]):undefined
+ const [title,description]=seoPages[path]??[homeTitle,homeDescription]
+ const pageTitle=product?product.name:collection?'Alianças de '+collection:guide?guide.title:parts[0]==='politicas'?(policyTitles[parts[1]]??'Informações da loja'):title
+ const desc=concise(product?[product.description,product.facts?.Material,product.facts?.Peso,'Confira o preço e personalize sua peça.'].filter(Boolean).join(' '):collection?'Conheça os modelos de alianças de '+collection.toLowerCase()+' da Bridges. Confira os preços e escolha os detalhes da sua peça em Curitiba.':guide?guide.description:parts[0]==='politicas'?boot.settings.policies[parts[1]]:description)
+ let canonical=siteBase+path
+ let index=process.env.BRIDGES_MODE==='production'&&!boot.demo&&!boot.local&&!['admin','checkout','acompanhar','sacola','sob-medida'].includes(parts[0])
+ if(parts[0]==='aliancas'){
+  const total=boot.products.filter(p=>!collection||p.collection===collection).length
+  const page=Number(q.get('pagina')??1)
+  if(Number.isSafeInteger(page)&&page>1&&page<=Math.ceil(total/24))canonical+='?pagina='+page
+  if(total===0||!Number.isSafeInteger(page)||page<1||page>Math.max(1,Math.ceil(total/24))||['q','cor','estilo','largura','acabamento','disponibilidade','max','ordem','origem'].some(k=>q.has(k)))index=false
+ }
+ const image=merchantImage(product?.images[0]??boot.settings.hero)??siteBase+'/img/campanha/joia-compromisso.webp'
+ return {title:path==='/'?{absolute:homeTitle}:pageTitle,description:desc,alternates:{canonical},robots:{index,follow:!boot.demo&&!boot.local,googleBot:{index,follow:!boot.demo&&!boot.local,'max-image-preview':'large','max-snippet':-1,'max-video-preview':-1}},openGraph:{type:guide?'article':'website',locale:'pt_BR',siteName,title:pageTitle,description:desc,url:canonical,images:[{url:image,alt:pageTitle}]},twitter:{card:'summary_large_image',title:pageTitle,description:desc,images:[image]}}
 }
 export default async function Page({params,searchParams}:PageProps) {
-  const parts=(await params).path??[], query=new URLSearchParams()
-  const boot=await loadBoot()
-  const product=parts[0]==='produto'?boot.products.find(p=>p.slug===parts[1]):undefined
-  if(parts.length&&!(parts.length===1&&parts[0] in text&&parts[0]!=='politicas')&&
-    !(parts.length===2&&(product||parts[0]==='aliancas'&&metals.some(m=>slugify(m)===parts[1])||parts[0]==='politicas'&&boot.settings.policies[parts[1]]))) notFound()
-  for(const [key,value] of Object.entries(await searchParams)){if(typeof value==='string')query.set(key,value)}
-  const selected=product?.variants.find(v=>v.id===query.get('variante'))??product?.variants.find(v=>v.color===query.get('cor')&&v.stock!==0)??product?.variants.find(v=>v.stock!==0)??product?.variants[0]
-  const item=product&&!boot.demo?{'@context':'https://schema.org','@type':'Product',name:selected?merchantTitle(product,selected):product.name,description:selected?merchantDescription(product,selected):product.description,
-    image:product.images.map(merchantImage).filter(Boolean),brand:{'@type':'Brand',name:merchantBrand},...(selected?.sku?{sku:selected.sku}:{}),...(selected?.color?{color:selected.color}:{}),
-    ...(boot.checkout&&product.sale!=='quote'&&selected&&selected.price>0?{offers:{'@type':'Offer',url:merchantLink(product,selected),priceCurrency:'BRL',price:selected.price/100,itemCondition:'https://schema.org/NewCondition',availability:'https://schema.org/'+(selected.stock===0?'OutOfStock':'InStock')}}:{})}:null
-  return <>{item&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(item).replace(/</g,'\\u003c')}}/>}<Store boot={boot} initialPath={'/'+parts.join('/')+(query.size?'?'+query:'')}/></>
+ const parts=(await params).path??[],path='/'+parts.join('/'),query=queryFrom(await searchParams),boot=await bootForRequest()
+ if(!valid(parts,boot))notFound()
+ const product=parts[0]==='produto'?boot.products.find(p=>p.slug===parts[1]):undefined
+ const guide=parts[0]==='guias'?guides.find(g=>g.slug===parts[1]):undefined
+ const selected=product?.variants.find(v=>v.id===query.get('variante'))??product?.variants.find(v=>v.color===query.get('cor')&&v.stock!==0)??product?.variants.find(v=>v.stock!==0)??product?.variants[0]
+ const graph:Record<string,unknown>[]=[]
+ if(process.env.BRIDGES_MODE==='production'&&!boot.demo&&!boot.local&&!['admin','checkout','sacola','acompanhar'].includes(parts[0])){
+  const orgId=siteBase+'/#organization',webId=siteBase+'/#website'
+  graph.push({'@type':['JewelryStore','Organization'],'@id':orgId,name:siteName,legalName:'Bridges Joias Ltda',url:siteBase,logo:siteBase+'/img/bridges-mark.webp',image:merchantImage(boot.settings.hero)??siteBase+'/img/campanha/joia-compromisso.webp',telephone:'+'+boot.settings.whatsapp.replace(/\D/g,''),email:boot.settings.email,taxID:'27.798.841/0001-42',address:{'@type':'PostalAddress',streetAddress:'Alameda Doutor Muricy, 650, CJ 0032, Cond. Augusta Ed.',addressLocality:'Curitiba',addressRegion:'PR',postalCode:'80020-040',addressCountry:'BR'},sameAs:[boot.settings.instagram].filter(Boolean)})
+  graph.push({'@type':'WebSite','@id':webId,url:siteBase,name:siteName,inLanguage:'pt-BR',publisher:{'@id':orgId}})
+  if(parts.length){
+   const crumb=[{'@type':'ListItem',position:1,name:'Início',item:siteBase+'/'}]
+   if(product)crumb.push({'@type':'ListItem',position:2,name:'Alianças',item:siteBase+'/aliancas'})
+   if(guide)crumb.push({'@type':'ListItem',position:2,name:'Guias',item:siteBase+'/guias'})
+   if(parts[0]==='aliancas'&&parts.length===2)crumb.push({'@type':'ListItem',position:2,name:'Alianças',item:siteBase+'/aliancas'})
+   crumb.push({'@type':'ListItem',position:crumb.length+1,name:product?.name??guide?.title??seoPages[path]?.[0]??policyTitles[parts[1]]??metals.find(m=>slugify(m)===parts[1])??'Informações da loja',item:siteBase+path})
+   graph.push({'@type':'BreadcrumbList',itemListElement:crumb})
+  }
+  if(product&&selected){
+   const variants=product.variants.filter(v=>v.price>0).map(v=>({'@type':'Product','@id':merchantLink(product,v)+'#product',name:merchantTitle(product,v),description:merchantDescription(product,v),sku:v.sku,color:v.color??v.metal,material:product.facts?.Material??v.metal,image:[merchantImage(product.images[v.photo??0]??product.images[0]),...product.images.map(merchantImage)].filter(Boolean),url:merchantLink(product,v),...(boot.checkout&&product.sale!=='quote'?{offers:{'@type':'Offer',url:merchantLink(product,v),priceCurrency:'BRL',price:v.price/100,itemCondition:'https://schema.org/NewCondition',availability:'https://schema.org/'+(v.stock===0?'OutOfStock':'InStock'),seller:{'@id':orgId}}}:{})}))
+   if(variants.length)graph.push({'@type':'ProductGroup','@id':siteBase+path+'#group',name:product.name,description:product.description,image:product.images.map(merchantImage).filter(Boolean),brand:{'@type':'Brand',name:merchantBrand},productGroupID:product.slug,variesBy:['https://schema.org/color'],hasVariant:variants})
+  }
+  if(guide)graph.push({'@type':'Article',headline:guide.title,description:guide.description,mainEntityOfPage:siteBase+guidePath(guide.slug),inLanguage:'pt-BR',author:{'@id':orgId},publisher:{'@id':orgId},image:siteBase+'/img/campanha/joia-compromisso.webp'})
+ }
+ return <>{graph.length>0&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify({'@context':'https://schema.org','@graph':graph}).replace(/</g,'\\u003c')}}/>}<Store boot={boot} initialPath={path+(query.size?'?'+query:'')}/></>
 }

@@ -7,6 +7,7 @@ import {call,localData,stored} from '../lib/client'
 import type {Boot} from '../lib/client'
 import {Admin} from './admin'
 import {goldColors,styles} from '../lib/bridges-catalog'
+import {guides,guidePath,homeTitle} from '../lib/seo-content'
 
 const icons:Record<string,ReactNode> = {
   instagram:<><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01" strokeWidth="2.5"/></>,
@@ -28,7 +29,8 @@ export function Pic({src,alt,priority=false,cls,width=0}:{src?:string,alt:string
     url.searchParams.set('width',String(width))
     image=url.href
   }
-  return image?<img src={image} alt={alt} className={cls} loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding={priority?'sync':'async'}/>:<div className={'image-placeholder '+(cls??'')}/>
+  const responsive=width>0&&src?.startsWith('https://cdn.shopify.com/')?[...new Set([240,360,480,width].filter(n=>n<=width))].map(n=>{const url=new URL(src);url.searchParams.set('width',String(n));return url.href+' '+n+'w'}).join(', '):undefined
+  return image?<img src={image} srcSet={responsive} sizes={responsive?(width>800?'(max-width: 680px) 94vw, 50vw':width>400?'(max-width: 680px) 46vw, (max-width: 1100px) 30vw, 25vw':width+'px'):undefined} alt={alt} className={cls} loading={priority?'eager':'lazy'} fetchPriority={priority?'high':'auto'} decoding="async"/>:<div className={'image-placeholder '+(cls??'')}/>
 }
 
 export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:string}) {
@@ -59,8 +61,8 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
   const pathname=path.split('?')[0]
   const params=new URLSearchParams(path.split('?')[1])
   const product=products.find(p=>pathname==='/produto/'+p.slug)
-  const title=product?.name??({'/aliancas':'Alianças','/sob-medida':'Sob Medida','/guia-de-aros':'Guia de Aros','/sobre':'Sobre a Bridges','/sacola':'Sacola','/checkout':'Checkout','/acompanhar':'Acompanhar pedido','/admin':'Painel Bridges'} as Record<string,string>)[pathname]
-  useEffect(()=>{document.title=pathname!=='/'&&title?title+' | Bridges Alianças':'Bridges Alianças | Alianças em Curitiba'},[title,pathname])
+  const title=product?.name??guides.find(g=>guidePath(g.slug)===pathname)?.title??({'/guias':'Guias de alianças','/aliancas':'Alianças','/sob-medida':'Sob Medida','/guia-de-aros':'Guia de Aros','/sobre':'Sobre a Bridges','/sacola':'Sacola','/checkout':'Checkout','/acompanhar':'Acompanhar pedido','/admin':'Painel Bridges'} as Record<string,string>)[pathname]
+  useEffect(()=>{document.title=pathname!=='/'&&title?title+' | Bridges Alianças':homeTitle},[title,pathname])
   const add=(lines:CartLine[])=>{evaluate(products,[...cart,...lines]);setCart(prev=>[...prev,...lines]);go('/sacola')}
   const curated=styles.filter(style=>products.some(p=>p.styles?.includes(style.id)))
   const hasCatalog=curated.length>0
@@ -106,6 +108,7 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
         </article>
       </div>
     </section>
+    <section className="wrap section seo-guides"><div className="section-heading"><div><p className="eyebrow">Guia Bridges</p><h2>Escolha suas alianças com confiança</h2></div>{link('/guias','Todos os guias','text-link')}</div><div className="seo-guide-grid">{guides.map(g=><article key={g.slug}><h3>{link(guidePath(g.slug),g.title)}</h3><p>{g.description}</p>{link(guidePath(g.slug),'Ler guia','text-link')}</article>)}</div></section>
     <section className="wrap section narrow"><h2>Perguntas frequentes</h2>{settings.faq.map(([q,a])=><details key={q}><summary>{q}</summary><p>{a}</p></details>)}</section>
   </>
   else if(pathname==='/aliancas'||pathname.startsWith('/aliancas/')) {
@@ -149,13 +152,14 @@ export default function Store({boot,initialPath='/'}:{boot:Boot,initialPath?:str
       {pages>1&&<nav className="pagination" aria-label="Páginas do catálogo">{page>1&&link(pageUrl(page-1),'Anterior','btn light')}<span>Página {page} de {pages}</span>{page<pages&&link(pageUrl(page+1),'Próxima','btn light')}</nav>}
     </section>
   } else if(product) content=<><Configure key={product.slug+'-'+(params.get('variante')??params.get('cor')??'')} product={product} initialColor={params.get('cor')} initialVariant={params.get('variante')} settings={settings} link={link} go={go} add={add} canBuy={boot.checkout}/><section className="wrap section"><h2>Veja também</h2>{cards(products.filter(p=>p.slug!==product.slug&&p.variants.some(v=>v.stock!==0)).slice(0,3))}</section></>
+  else if(pathname==='/guias'||pathname.startsWith('/guias/')) content=<GuidesPage path={pathname} link={link}/>
   else if(pathname==='/guia-de-aros') content=<section className="wrap section narrow"><h1>Guia de Aros</h1><AroGuide settings={settings} demo={boot.demo}/></section>
   else if(pathname==='/sob-medida') content=<section className="wrap section narrow"><h1>Escolha suas alianças</h1><p>Selecione o modelo e personalize cada peça diretamente no catálogo.</p>{link('/aliancas','Ver catálogo','btn')}</section>
   else if(pathname==='/sacola') content=<Bag products={products} cart={cart} setCart={setCart} link={link} canBuy={boot.checkout} installments={boot.checkout&&!boot.demo&&settings.installments10Confirmed===true}/>
   else if(pathname==='/checkout') content=<Checkout boot={boot} settings={settings} products={products} cart={cart} done={(token,paymentUrl)=>{setCart([]);try{localStorage.setItem('bridges-cart-'+(boot.local?'preview':'shop'),'[]')}catch{}go('/acompanhar?token='+encodeURIComponent(token));if(paymentUrl)window.location.assign(paymentUrl)}}/>
   else if(pathname==='/acompanhar') content=<Track key={path} boot={boot} token={params.get('token')??''} go={go} refresh={refresh} retry={items=>{setCart(items.map(item=>({key:crypto.randomUUID(),slug:item.slug,variant:item.variant,sizes:item.sizes,inscriptions:item.inscriptions,qty:item.qty})));go('/sacola')}}/>
   else if(pathname==='/admin') content=<Admin boot={boot} refresh={refresh}/>
-  else if(pathname==='/sobre') content=<section className="wrap section narrow"><p className="eyebrow">Curitiba e região metropolitana</p><h1>Sobre a Bridges</h1><p>A Bridges Alianças desenvolve peças em ouro, prata e metais combinados, com atendimento para escolher o modelo e personalizar cada detalhe.</p><p>Para desenvolver um par sob medida ou consultar a disponibilidade em outra região, converse com a equipe.</p><a href={genericWhatsapp} className="btn">Falar com uma consultora</a></section>
+  else if(pathname==='/sobre') content=<section className="wrap section narrow"><p className="eyebrow">Curitiba e região metropolitana</p><h1>Bridges Alianças em Curitiba</h1><p>A Bridges Alianças desenvolve peças em ouro, prata e metais combinados, com atendimento para escolher o modelo e personalizar cada detalhe.</p><p>Para desenvolver um par sob medida ou consultar a disponibilidade em outra região, converse com a equipe.</p><h2>Onde encontrar a Bridges</h2><p>Alameda Doutor Muricy, 650 — CJ 0032, Cond. Augusta Ed., Centro, Curitiba — PR, CEP 80020-040. Confirme o atendimento com a equipe antes de visitar.</p><p>{link('/guias','Guias de alianças e medidas','text-link')} · {link('/aliancas','Catálogo de alianças','text-link')}</p><a href={genericWhatsapp} className="btn">Falar com uma consultora</a></section>
   else if(pathname.startsWith('/politicas/')&&settings.policies[pathname.split('/')[2]]) content=<section className="wrap section narrow"><h1>{policyNames[pathname.split('/')[2]]??'Informações da loja'}</h1><p className="policy-copy">{settings.policies[pathname.split('/')[2]]}</p></section>
   else content=<section className="wrap section narrow"><h1>Página indisponível</h1>{link('/aliancas','Ver alianças','btn')}</section>
   if(pathname==='/admin') return <>{content}</>
@@ -218,7 +222,7 @@ function HomeHero({settings,hasCatalog,link,whatsapp}:{settings:Settings,hasCata
       onPointerEnter={e=>{if(e.pointerType==='mouse')setOver(true)}} onPointerLeave={()=>setOver(false)}
       onFocusCapture={e=>setFocused(!(e.target instanceof HTMLElement&&e.target.closest('[data-rotation-toggle]')))}
       onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
-    <h1 className="bridges-sr-only">{settings.heroTitle}</h1>
+    <h1 className="bridges-sr-only">Alianças personalizadas em Curitiba — {settings.heroTitle}</h1>
     <div className="bridges-hero-scenes">
       {slides.map((item,i)=>{
         const active=current===i
@@ -308,6 +312,10 @@ function BridgesEditorial({link}:{link:Link}) {
     </div>
   </section>
 }
+function GuidesPage({path,link}:{path:string,link:Link}){
+ const guide=guides.find(g=>guidePath(g.slug)===path)
+ return <section className="wrap section seo-guides"><p className="crumb">{link('/','Início')} / {link('/guias','Guias de alianças')}{guide?' / '+guide.title:''}</p>{guide?<article className="seo-guide-article"><p className="eyebrow">Guia Bridges</p><h1>{guide.title}</h1><p className="lead">{guide.description}</p>{guide.sections.map(([heading,body])=><section key={heading}><h2>{heading}</h2><p>{body}</p></section>)}<div className="actions">{link('/aliancas','Conhecer as alianças','btn')}{link('/guia-de-aros','Consultar guia de aros','btn light')}</div><h2>Continue a leitura</h2><div className="seo-guide-grid">{guides.filter(g=>g.slug!==guide.slug).map(g=><article key={g.slug}><h3>{link(guidePath(g.slug),g.title)}</h3><p>{g.description}</p></article>)}</div></article>:<><h1>Guias de alianças</h1><p className="lead">Informações para escolher suas peças, comparar metais e descobrir o tamanho do aro.</p><div className="seo-guide-grid">{guides.map(g=><article key={g.slug}><h2>{link(guidePath(g.slug),g.title)}</h2><p>{g.description}</p>{link(guidePath(g.slug),'Ler guia','text-link')}</article>)}</div></>}</section>
+}
 function Brand(){return <span className="brand-lockup"><Pic src="/img/bridges-mark.webp" alt="" priority/><span>Bridges<small>Alianças</small></span></span>}
 const policyNames:Record<string,string>={privacidade:'Privacidade',compra:'Compra',entrega:'Entrega',trocas:'Trocas',garantia:'Garantia'}
 function FooterTrust({checkout}:{checkout:boolean}){
@@ -337,12 +345,12 @@ function FooterTrust({checkout}:{checkout:boolean}){
 function Frame({children,settings,boot,link,menu,setMenu,search,setSearch,searchText,setSearchText,submitSearch,quantity}:{children:ReactNode,settings:Settings,boot:Boot,link:Link,menu:boolean,setMenu:(b:boolean)=>void,search:boolean,setSearch:(b:boolean)=>void,searchText:string,setSearchText:(s:string)=>void,submitSearch:(e:FormEvent)=>void,quantity:number}) {
   return <><a className="skip" href="#conteudo" onClick={e=>{e.preventDefault();document.getElementById('conteudo')?.focus()}}>Ir ao conteúdo</a><div className="top-strip">{boot.demo?'PRÉVIA DEMONSTRATIVA · SEM COBRANÇAS REAIS':'ALIANÇAS PERSONALIZADAS EM CURITIBA E REGIÃO'}</div><header className="site-header">
     <div className="wrap nav"><button className="icon mobile-menu" aria-label="Menu" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Icon name="menu"/></button>{link('/',<Brand/>,'brand')}
-    <nav className={menu?'open':''} aria-label="Navegação principal">{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/sobre','Sobre a Bridges')}</nav>
+    <nav className={menu?'open':''} aria-label="Navegação principal">{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/guias','Guias')}{link('/sobre','Sobre a Bridges')}</nav>
     <div className="nav-tools"><a className="icon account" href={settings.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram da Bridges" title="Instagram da Bridges"><Icon name="instagram"/></a><button className="icon" aria-label="Buscar" aria-expanded={search} onClick={()=>setSearch(!search)}><Icon name="search"/></button>{link('/acompanhar',<span aria-label="Acompanhar pedido"><Icon name="user"/></span>,'icon account')}{boot.checkout&&link('/sacola',<span aria-label={'Sacola, '+quantity+' itens'}><Icon name="bag"/>{quantity>0&&<b className="counter">{quantity}</b>}</span>,'icon')}</div></div>
     {search&&<form className="wrap searchbar" onSubmit={submitSearch}><label>Buscar alianças<input autoFocus value={searchText} onChange={e=>setSearchText(e.target.value)} placeholder="Nome, SKU ou detalhe"/></label><button className="btn">Buscar</button></form>}
   </header>
   <main id="conteudo" tabIndex={-1}>{children}</main>
-  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div><FooterTrust checkout={boot.checkout&&!boot.demo}/><div className="wrap footer-credit"><span>Desenvolvido por <a href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">PUSHR</a></span><a className="footer-credit-site" href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">www.pushr.com.br</a></div></footer>
+  <footer><div className="wrap footer-grid"><div>{link('/',<Brand/>,'brand')}<p>{settings.business}</p>{settings.hours&&<p>{settings.hours}</p>}<p><strong>Bridges Joias Ltda</strong></p><p>CNPJ: 27.798.841/0001-42</p><p>Alameda Doutor Muricy, 650 – CJ 0032, Cond. Augusta Ed.<br/>Centro, Curitiba – PR<br/>CEP: 80020-040</p></div><div><strong>Explore</strong>{link('/aliancas','Alianças')}{link('/guia-de-aros','Guia de Aros')}{link('/guias','Guias de alianças')}{link('/sobre','Sobre a Bridges')}{link('/acompanhar','Acompanhar pedido')}</div><div><strong>Atendimento</strong><a href={wa(settings,'Olá! Gostaria de falar com a Bridges.')}>WhatsApp</a><a href={'mailto:'+settings.email}>{settings.email}</a><a href={settings.instagram} target="_blank" rel="noopener noreferrer" style={{display:'flex',alignItems:'center',gap:8}}><Icon name="instagram"/><span>Siga a Bridges no Instagram</span></a></div><div><strong>Bridges Alianças</strong>{Object.keys(settings.policies).filter(k=>settings.policies[k]).map(k=><React.Fragment key={k}>{link('/politicas/'+k,policyNames[k]??k)}</React.Fragment>)}{link('/admin','Acesso administrativo')}</div></div><FooterTrust checkout={boot.checkout&&!boot.demo}/><div className="wrap footer-credit"><span>Desenvolvido por <a href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">PUSHR</a></span><a className="footer-credit-site" href="https://www.pushr.com.br" target="_blank" rel="noopener noreferrer">www.pushr.com.br</a></div></footer>
   <a className="whatsapp" href={wa(settings,'Olá! Gostaria de saber mais sobre as alianças da Bridges.')} aria-label="Falar com a Bridges no WhatsApp"><Icon name="chat"/></a></>
 }
 function Configure({product:p,initialColor,initialVariant,settings,link,go,add,canBuy}:{product:Product,initialColor:string|null,initialVariant:string|null,settings:Settings,link:Link,go:(s:string)=>void,add:(lines:CartLine[])=>void,canBuy:boolean}) {
@@ -351,7 +359,7 @@ function Configure({product:p,initialColor,initialVariant,settings,link,go,add,c
   const quoteOnly=p.sale==='quote'||!canBuy
   const pack=p.sale==='pair'&&!quoteOnly?2:1
   const maxPieces=quoteOnly?10:Math.max(pack,Math.min(10*pack,(v?.stock??10)*pack))
-  const initialCount=initialVariant&&!quoteOnly?pack:Math.min(2,maxPieces)
+  const initialCount=quoteOnly?Math.min(2,maxPieces):pack
   const [sizes,setSizes]=useState<number[]>(Array(initialCount).fill(0))
   const [texts,setTexts]=useState<string[]>(Array(initialCount).fill(''))
   const count=sizes.length

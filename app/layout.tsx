@@ -1,9 +1,13 @@
 import type {Metadata} from 'next'
 import './globals.css'
+import {siteBase,siteName,homeTitle,homeDescription} from '../lib/seo-content'
 export const metadata:Metadata={
-  title:{default:'Bridges Alianças | Alianças personalizadas em Curitiba',template:'%s | Bridges Alianças'},
-  description:'Escolha alianças em ouro e prata, personalize cada peça e fale com a Bridges em Curitiba.',
-  metadataBase:new URL(process.env.BRIDGES_URL||'https://bridgesaliancas.com.br'),
+  title:{default:homeTitle,template:'%s | Bridges Alianças'},
+  description:homeDescription,
+  metadataBase:new URL(siteBase),
+  applicationName:siteName,
+  openGraph:{type:'website',locale:'pt_BR',siteName,url:siteBase,title:homeTitle,description:homeDescription,images:[{url:'/img/campanha/joia-compromisso.webp',alt:'Bridges Alianças'}]},
+  twitter:{card:'summary_large_image',title:homeTitle,description:homeDescription,images:['/img/campanha/joia-compromisso.webp']},
   referrer:'no-referrer',
   verification:{google:'_wrCLKkSQx9-VTY61whdYrLKY06vwbFYG0g9y9ZSVRM'},
   icons:{icon:'/img/bridges-favicon.svg'}
