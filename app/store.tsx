@@ -327,11 +327,10 @@ function FooterTrust({checkout}:{checkout:boolean}){
     </section>}
     <section className="footer-trust-section" aria-label="Segurança e confiança">
       <h3>Segurança e confiança</h3>
-      <div className="footer-security-badges">
-        <span className="footer-security-badge footer-https"><Icon name="shield"/><span><strong>Conexão protegida</strong><small>Criptografia HTTPS</small></span></span>
-        <a className="footer-security-badge" href={safeBrowsing} target="_blank" rel="noopener noreferrer" aria-label="Verificar o domínio no Google Safe Browsing"><Icon name="shield"/><span><strong>Google Safe Browsing</strong><small>Verificar segurança ↗</small></span></a>
-        <a className="footer-security-badge" href={googleSearch} target="_blank" rel="noopener noreferrer"><span className="footer-google-g" aria-hidden="true">G</span><span><strong>Bridges no Google</strong><small>Consultar avaliações ↗</small></span></a>
-      </div>
+      <div className="footer-security-images">
+        <a href={safeBrowsing} target="_blank" rel="noopener noreferrer" aria-label="Consultar segurança do site no Google Safe Browsing"><img src="/img/selos/site-seguro.webp" width={220} height={103} loading="lazy" decoding="async" alt="Selo ilustrativo de segurança e Google Safe Browsing"/></a>
+        <a href={googleSearch} target="_blank" rel="noopener noreferrer" aria-label="Consultar avaliações atuais da Bridges no Google"><img src="/img/selos/google-avaliacoes.webp" width={180} height={66} loading="lazy" decoding="async" alt="Google — avaliações de consumidores"/></a>
+      </div><small className="footer-trust-caption">Selos ilustrativos. Consulte a segurança e as avaliações atuais nos links acima.</small>
     </section>
   </div>
 }
