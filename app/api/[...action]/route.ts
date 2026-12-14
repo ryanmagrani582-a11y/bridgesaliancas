@@ -7,6 +7,8 @@ import type {Order} from '../../../lib/shop'
 import {callbackSchema,createPayment,verifyPayment} from '../../../lib/infinitepay'
 import {calculateShipping,shippingEdge,validCPF} from '../../../lib/shipping'
 
+import {securityConfigured,securityUrls,checkStoreReputation} from '../../../lib/web-risk'
+
 export const dynamic='force-dynamic'
 const cookie='bridges-session'
 const sandboxEvent=z.object({event:z.string().regex(/^[a-zA-Z0-9_.:-]{1,120}$/),order:z.uuid(),status:z.enum(['pending','approved','rejected','expired','refunded']),amount:z.number().int().nonnegative()})
@@ -62,6 +64,7 @@ export async function GET(req:NextRequest,ctx:Route){
       }
       return payload({...selectOrder(order),...shipping})
     }
+    if(path==='admin/security'){const actor=await staff(req);if(actor.role!=='administrador')throw new ApiError('Acesso restrito.',403);return payload({configured:securityConfigured(),urls:securityUrls})}
     if(path==='admin')return payload(await adminState((await staff(req)).role))
     throw new ApiError('Página indisponível.',404)
   }catch(error){return failure(error)}
@@ -119,6 +122,7 @@ export async function POST(req:NextRequest,ctx:Route){
       const data=await response.json().catch(()=>({error:'Resposta inválida da expedição.'}))
       return payload(data,response.status)
     }
+    if(path==='admin/security'){const actor=await staff(req);if(actor.role!=='administrador')throw new ApiError('Acesso restrito.',403);return payload(await checkStoreReputation())}
     if(path==='admin/pricing'){
       const actor=await staff(req)
       if(actor.role!=='administrador')throw new ApiError('Acesso restrito.',403)
