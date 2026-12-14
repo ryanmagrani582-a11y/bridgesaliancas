@@ -330,7 +330,7 @@ function FooterTrust({checkout}:{checkout:boolean}){
       <div className="footer-security-images">
         <a href={safeBrowsing} target="_blank" rel="noopener noreferrer" aria-label="Consultar segurança do site no Google Safe Browsing"><img src="/img/selos/site-seguro.webp" width={220} height={103} loading="lazy" decoding="async" alt="Selo ilustrativo de segurança e Google Safe Browsing"/></a>
         <a href={googleSearch} target="_blank" rel="noopener noreferrer" aria-label="Consultar avaliações atuais da Bridges no Google"><img src="/img/selos/google-avaliacoes.webp" width={180} height={66} loading="lazy" decoding="async" alt="Google — avaliações de consumidores"/></a>
-      </div><small className="footer-trust-caption">Selos ilustrativos. Consulte a segurança e as avaliações atuais nos links acima.</small>
+      </div>
     </section>
   </div>
 }
